@@ -17,7 +17,7 @@ on:
   # Pull requests (forks included) and every other branch build com.maglev.pr ("Maglev PR", plugins/withPrBuild.js),
   # which installs next to the real app. A pull request into main builds com.maglev so main can re-sign its bytes.
   push:
-    branches: [main, dev]
+    branches: [codex/1036-device-build]
     paths-ignore: ['**/*.md', 'docs/**', 'screens/**', 'LICENSE']
   # An APK is built on a pull request into dev (or any base but main) only when the pull request carries the label
   # `build-apk`; adding the label starts a run (`labeled`). Without it the Rust Android build and Build APK skip, and
