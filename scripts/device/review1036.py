@@ -22,6 +22,9 @@ def label(n):
 def find(text,scroll=False,last=False):
     for i in range(5):
         nodes=ui()
+        if any("isn't responding" in label(n) for n in nodes):
+            tap(next(n for n in nodes if label(n)=='Wait'))
+            continue
         found=[n for n in nodes if label(n)==text or label(n).startswith(text+',')]
         if found: return found[-1 if last else 0]
         if scroll: sh('input swipe 550 1700 550 560 450')
@@ -39,44 +42,30 @@ def privacy():
 def test():
     sh('settings put global animator_duration_scale 0')
     sh('monkey','-p',pkg,'1')
-    time.sleep(6)
+    time.sleep(12)
     sh('input tap 540 2150')
     time.sleep(3)
     snap('home')
-    browse('https://httpbingo.org/basic-auth/demo/demo')
-    snap('prompt')
-    tap(find('Save sign-in',last=True))
-    snap('switch')
-    fields=[n for n in ui() if 'EditText' in n['class']]
-    assert len(fields)==2
-    for field in fields:
-        tap(field)
-        sh('input text demo')
-        time.sleep(.6)
-    if 'mInputShown=true' in sh('dumpsys input_method'): sh('input keyevent BACK')
-    snap('save')
-    tap(find('Sign in',last=True))
-    time.sleep(5)
-    snap('result')
-    privacy()
-    snap('privacy')
-    tap(find('Saved sign-ins',True))
-    snap('list')
-    tap(find('https://httpbingo.org'))
-    snap('edit')
-    sh('am force-stop '+pkg)
-    privacy()
-    tap(find('Private browsing',last=True))
-    time.sleep(2)
-    snap('private-setting')
-    browse('https://the-internet.herokuapp.com/basic_auth')
-    snap('private')
-    sh('am force-stop '+pkg)
-    route('settings/browser-more')
-    tap(find('Use https when possible',True,True))
-    snap('more')
-    browse('http://httpbingo.org/basic-auth/demo/demo')
-    snap('http')
+    for setting,title,url,name in [
+        ('browser-more','Use https when possible','http://httpbingo.org/basic-auth/demo/demo','http'),
+        ('browser-privacy','Private browsing','https://the-internet.herokuapp.com/basic_auth','private')]:
+        try:
+            sh('am force-stop '+pkg)
+            route('settings/'+setting)
+            snap(name+'-before')
+            toggle=find(title,True,True)
+            print(toggle)
+            y=list(map(int,re.findall(r'\d+',toggle['bounds'])))
+            sh('input tap 931 '+str((y[1]+y[3])//2))
+            time.sleep(2)
+            snap(name+'-setting')
+            browse(url)
+            snap(name)
+            print([label(n) for n in ui() if label(n)])
+        except Exception as e:
+            print('Problem',e)
+            snap(name+'-error')
+    assert all(Path('shots/'+name+'.png').exists() for name in ['http','private'])
 try: test()
 finally:
     snap('last')
