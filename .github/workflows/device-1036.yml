@@ -1,0 +1,40 @@
+name: Android screenshots
+on:
+  push:
+    branches: [codex/1036-cloud-test]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: apks
+          run-id: 50653826185
+          github-token: ${{ github.token }}
+          path: apk
+      - name: Boot Android and exercise browser sign-in
+        run: |
+          mkdir -p shots
+          export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          sudo chmod 666 /dev/kvm
+          sdkmanager "system-images;android-34;google_apis;x86_64" >/dev/null
+          echo no | avdmanager create avd -n review -k "system-images;android-34;google_apis;x86_64" --device pixel_5
+          emulator @review -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 > /tmp/emulator.log 2>&1 &
+          timeout 150 adb wait-for-device || (tail /tmp/emulator.log; exit 1)
+          timeout 150 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done'
+          adb shell input keyevent 82
+          adb install apk/app-x86_64-release.apk
+          python3 -u scripts/device/review1036.py
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: screenshots
+          path: shots/
+          retention-days: 7
