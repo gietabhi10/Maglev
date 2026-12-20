@@ -10,7 +10,7 @@ def snap(name):
     time.sleep(1)
     Path('shots/'+name+'.png').write_bytes(adb('exec-out','screencap','-p'))
 def ui():
-    sh('uiautomator','dump','/sdcard/screen.xml')
+    if 'dumped' not in sh('uiautomator','dump','/sdcard/screen.xml'): return []
     root=ET.fromstring(adb('exec-out','cat','/sdcard/screen.xml'))
     return [n.attrib for n in root.iter('node')]
 def tap(n):
@@ -32,18 +32,21 @@ def route(path):
     time.sleep(3)
 def browse(url):
     route('browser?url='+quote(url,safe=''))
+    snap('arrived')
     find('Username')
 def privacy():
     route('settings/browser-privacy')
 def test():
+    sh('settings put global animator_duration_scale 0')
     sh('monkey','-p',pkg,'1')
     time.sleep(6)
-    tap(find('Skip setup'))
+    sh('input tap 540 2150')
     time.sleep(3)
     snap('home')
     browse('https://httpbingo.org/basic-auth/demo/demo')
     snap('prompt')
     tap(find('Save sign-in',last=True))
+    snap('switch')
     fields=[n for n in ui() if 'EditText' in n['class']]
     assert len(fields)==2
     for field in fields:
