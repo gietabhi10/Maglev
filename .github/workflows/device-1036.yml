@@ -25,7 +25,12 @@ jobs:
           export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
           sudo chmod 666 /dev/kvm
           sdkmanager "system-images;android-34;google_apis;x86_64" >/dev/null
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
           echo no | avdmanager create avd -n review -k "system-images;android-34;google_apis;x86_64" --device pixel_5
+          find "$HOME" -name review.ini
+          emulator -list-avds | grep review
+          adb start-server
           emulator @review -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 > /tmp/emulator.log 2>&1 &
           timeout 150 adb wait-for-device || (tail /tmp/emulator.log; exit 1)
           timeout 150 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done'
