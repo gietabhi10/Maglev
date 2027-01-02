@@ -116,7 +116,7 @@ export function RuleSheet({ visible, rule, isNew, onClose, onSave, onDelete }: R
       visible={visible}
       title={title}
       tight={narrow}
-      onClose={onClose}
+      onClose={page === 'editor' ? onClose : edit}
       onBack={() => {
         if (page === 'editor') return false;
         edit();

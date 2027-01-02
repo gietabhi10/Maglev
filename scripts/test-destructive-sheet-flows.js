@@ -35,17 +35,6 @@ function checkRule(schedule) {
   const app = screen('components/' + (schedule ? 'schedule' : 'feeds') + '/' + name + '.tsx', { modules, name, props });
   const dismiss = back => {
     const sheet = app.one('Sheet', { visible: true });
-    if (schedule) {
-      if (back) {
-        assert.equal(sheet.onBack(), true);
-        assert.equal(closed, 0);
-      } else {
-        sheet.onClose();
-        assert.equal(closed, 1);
-      }
-      assert.equal(removed, 0);
-      return;
-    }
     if (!back || !sheet.onBack?.()) sheet.onClose();
     assert.equal(closed, 0);
     assert.equal(removed, 0);
@@ -64,9 +53,8 @@ function checkRule(schedule) {
     app.one('TimeButton', { accessibilityLabel: 'From time 09:00' }).onPress();
     app.one('Chip', { label: '10' }).onPress();
     dismiss(false);
-    closed = 0;
-    app.one('Sheet', { visible: true }).onBack();
     app.one('Banner', { title: 'Pick at least one day.' });
+    app.one('TimeButton', { accessibilityLabel: 'From time 09:00' });
     app.one('TimeButton', { accessibilityLabel: 'From time 09:00' }).onPress();
     app.one('Chip', { label: '10' }).onPress();
     app.one('Button', { label: 'Set 10:00' }).onPress();
@@ -85,10 +73,6 @@ function checkRule(schedule) {
   dismiss(true);
   ask();
   dismiss(false);
-  if (schedule) {
-    closed = 0;
-    app.one('Sheet', { visible: true }).onBack();
-  }
   assert.ok(app.one('Button', { label: 'Save' }).guardKey);
   assert.ok(app.one('Button', { label: 'Cancel' }).guardKey);
   ask();
@@ -103,6 +87,11 @@ function checkRule(schedule) {
   ask();
   app.one('Button', { variant: 'dangerFilled' }).onPress();
   assert.equal(removed, 1);
+  if (schedule) {
+    app.one('Sheet', { visible: true }).onBack();
+    app.one('Sheet', { visible: true }).onClose();
+    assert.equal(closed, 1);
+  }
   app.close();
 }
 
