@@ -167,7 +167,16 @@ async function main() {
   const mismatch = { kind: 'mismatch', indices: [] };
   row('idle + files_mismatch needs a choice', idle, { type: 'SYNC', health: 'files_mismatch', missing: [] }, 'mismatch', []);
   row('mismatch + Skip them calls skip_mismatch', mismatch, { type: 'SKIP_MISMATCH' }, 'working', [{ type: 'call', action: 'skip_mismatch', indices: [], dir: '' }]);
-  row('mismatch + Replace calls replace_mismatch', mismatch, { type: 'REPLACE_MISMATCH' }, 'working', [{ type: 'call', action: 'replace_mismatch', indices: [], dir: '' }]);
+  const replaceTarget = { ...target, outputFolder: '/storage/original' };
+  row('mismatch + Replace carries the displayed instance, folder and file list', mismatch,
+    { type: 'REPLACE_MISMATCH', target: replaceTarget }, 'working', [
+      { type: 'call', action: 'replace_mismatch', indices: [2, 5], dir: '', target: replaceTarget },
+    ]);
+  row('mismatch + Replace with incomplete display cannot dispatch', mismatch,
+    { type: 'REPLACE_MISMATCH', target: null }, 'mismatch', [{ type: 'haptic', style: 'warning' }]);
+  check('the torrent page captures the same files whose names are shown',
+    /captureFileSelection\(snap, detailFiles \?\? \[\], snap\?\.mismatchFiles \?\? \[\]\)/.test(page) &&
+    /case 'replace':\s*replaceMismatches\(\)/.test(page) && /id === 'replace'\) replaceMismatches\(\)/.test(page));
   row('mismatch + New folder opens the picker', mismatch, { type: 'PICK_FOLDER' }, 'picking', [{ type: 'pickFolder' }]);
   row('mismatch + AGAIN does nothing', mismatch, { type: 'AGAIN' }, 'mismatch', []);
   const mPick = { kind: 'picking', indices: [], back: 'mismatch', action: 'folder' };

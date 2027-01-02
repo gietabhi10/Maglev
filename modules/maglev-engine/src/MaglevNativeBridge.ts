@@ -240,7 +240,7 @@ const CONFIRMED_REMOVALS: ReadonlySet<string> = new Set(['delete', 'removeDownlo
 /** Destructive choices use the original confirmation and never wait for a native restart. */
 const isConfirmedRemoval = (method: string, args: readonly unknown[]) =>
   CONFIRMED_REMOVALS.has(method) || (method === 'debridJobAction' && args[1] === 'cancel') ||
-  (method === 'resolveFiles' && args[1] === 'stop');
+  (method === 'resolveFiles' && (args[1] === 'stop' || args[1] === 'replace_mismatch'));
 const RESTART_ON_NOT_INITIALIZED: ReadonlySet<string> = new Set(
   // A torrent resume can observe shutdown after admitting the start.
   USER_ACTION_METHODS.filter((method) => method !== 'resumeRestoredTorrent' && !CONFIRMED_REMOVALS.has(method)),
@@ -708,7 +708,10 @@ export class MaglevEngineBridge implements MaglevEngineApi {
     return this.route('fileHealth', id);
   }
   public resolveFiles(id: string, action: ResolveFilesAction, indices: number[], dir: string, selection?: FileRemovalSelection): Promise<EngineResult> {
-    if (action === 'stop' && !selection?.transferInstance) return Promise.resolve(unavailable('Choose these files again.', 'STALE_TRANSFER'));
+    if (((action === 'stop' || action === 'replace_mismatch') && !selection?.transferInstance) ||
+        (action === 'replace_mismatch' && !selection?.outputFolder)) {
+      return Promise.resolve(unavailable('Choose these files again.', 'STALE_TRANSFER'));
+    }
     return this.route('resolveFiles', id, action, indices, dir, selection);
   }
 

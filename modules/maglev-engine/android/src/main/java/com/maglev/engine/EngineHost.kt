@@ -1541,6 +1541,7 @@ object EngineHost {
         ctx?.let { c -> LateCoverWorker.finished(c, downloads) }
         ctx?.let { c -> com.maglev.engine.videosites.LyricsStaging.place(c, downloads) { StorageManager.copiedUri(c, DL_PREFIX + it) ?: StorageManager.movedTo(c, DL_PREFIX + it) } }
         freeStagedAtSeedLimit(torrents, copyPoll)
+        reconcileManualCopyMoves(torrents, copyPoll)
         moveOnStaged(torrents, copyPoll)
         if (!governance.autoExitOnComplete) autoExit.reset()
         else if (res["torrents"] is List<*> && res["downloads"] is List<*>) {
@@ -3556,10 +3557,14 @@ object EngineHost {
                     val c = ctx
                     if (!deleteFiles) staged = stagedFilesOf(id)
                     if (c != null) {
-                        if (deleteFiles) saved = savedCopies(c, id)
+                        val detail = if (deleteFiles) call { NativeCore.nativeGetDetail(id) } else null
+                        val snapshot = detail?.takeIf(::isOk)?.get("snapshot") as? Map<*, *>
+                        val folder = snapshot?.get("output_folder") as? String
+                        val inStaging = folder != null && snapshot?.get("state") != "MOVING" && StorageManager.isStagingPath(c, folder)
+                        if (detail != null) saved = savedCopies(c, id, detail)
                         val receipts = torrentCopyProofs(c, id)
                         val recordedTree = StorageManager.copiedFilesTree(c, id)
-                        if (deleteFiles && recordedTree != null) {
+                        if (deleteFiles && inStaging && recordedTree != null) {
                             copyTree = Uri.parse(recordedTree)
                             copies = SafStorageManager.torrentProofsInTree(receipts, recordedTree, recordedTree).values.distinct()
                             owed = receipts.toList().filter { (slot, receipt) -> slot.tree == recordedTree && receipt.proof != null }
@@ -3571,7 +3576,7 @@ object EngineHost {
                                 if (pending?.unresolved == true) null else recorded.name(rel)
                             }
                         }
-                        val providerTree = recordedTree ?: savedNames?.tree
+                        val providerTree = copyTree?.toString() ?: saved?.first ?: savedNames?.tree
                         val targets = transferTargets(id) + (if (providerTree == null) emptySet()
                             else copyTargets(staged?.first ?: StorageManager.stagingDir(c).path, providerTree)) +
                             copies.mapNotNull { Uri.parse(it.uri).authority?.let { authority -> "opaque:$authority" } }
@@ -3595,6 +3600,7 @@ object EngineHost {
                         hostPauseAll.cancelImport(key)
                         synchronized(selectionLock) {
                             selectionVersion.remove(id)
+                            manualCopyMoves.remove(id)
                             if (c != null) {
                                 forgetCopyGeneration(c, id)
                                 awaitingPublication.remove(id)
@@ -3682,8 +3688,9 @@ object EngineHost {
      * for saying what a removal left behind: most of what an older version saved can't be shown to be Maglev's, so it is
      * never deleted, and leaving it without a word would read as deleted.
      */
-    private fun savedCopies(c: Context, id: String): Pair<String, List<String>>? {
-        val detail = call { NativeCore.nativeGetDetail(id) }
+    private fun savedCopies(
+        c: Context, id: String, detail: Map<String, Any?> = call { NativeCore.nativeGetDetail(id) },
+    ): Pair<String, List<String>>? {
         if (!isOk(detail)) return null
         val folder = (detail["snapshot"] as? Map<*, *>)?.get("output_folder") as? String ?: return null
         if (!StorageManager.isStagingPath(c, folder) && detail["keeps_files"] != true) return null
@@ -3941,6 +3948,7 @@ object EngineHost {
         try {
             if (moveOnPlan(c, id, tree) != plan) return again(MOVE_ON_REFUSED_MS)
             val moved = call { NativeCore.nativeShareFromSaved(id, plan.saved, plan.unproven) }
+            if (isOk(moved) && moved["result"] == "moved" && !plan.unproven) retireCopyRecords(c, id)
             again(if (isOk(moved)) MOVE_ON_AGAIN_MS else MOVE_ON_REFUSED_MS)
             Log.i(TAG, "moving on to the saved copy: ${moved["result"] ?: moved["code"]}")
         } finally {
@@ -4104,9 +4112,10 @@ object EngineHost {
             }
             emitStorageStatus()
         } else if (isOk(res) && c != null && located["keeps_files"] == true) {
-            savedCopies(c, id)?.let { (tree, _) ->
+            savedCopies(c, id, located)?.let { (tree, _) ->
                 val names = StorageManager.copiedFilesIn(c, id, tree).orEmpty()
                 reportFilesLeft(c, tree, rels.map { names[it] ?: it })
+                StorageManager.forgetCopiedFiles(c, id, rels)
             }
         }
         pollNow()
@@ -4698,6 +4707,9 @@ object EngineHost {
     private const val TREE_STAGING_ONLY =
         "Maglev can't keep active torrents in this folder. Pick a folder inside Download, or use the default."
 
+    /** A manual move returns on admission. Its original instance identifies the later settled row. */
+    private val manualCopyMoves = ConcurrentHashMap<String, String>()
+
     /**
      * Resolves [target] (`{kind:"default"}` or `{kind:"tree", uri}`) to a directory Maglev can write directly,
      * checks free space for a cross-volume move, then asks Rust to move. Never changes the default download folder.
@@ -4725,6 +4737,7 @@ object EngineHost {
         @Suppress("UNCHECKED_CAST")
         val snap = detail["snapshot"] as? Map<String, Any?>
         val source = snap?.get("output_folder") as? String
+        val instance = snap?.get("transferInstance") as? String
         if (source != null && crossVolume(source, dest)) {
             val needed = Json.long(snap?.get("progress_bytes")) + NO_SPACE_MARGIN
             val free = statOf(File(dest))?.first
@@ -4733,8 +4746,13 @@ object EngineHost {
             }
         }
         val res = admitting {
-            copying.startRows(transferTargets(id) + copyTargets(dest)) { call { NativeCore.nativeMoveStorage(id, dest, savedElsewhere(id)) } }
-                ?: cleanupBusy()
+            copying.startRows(transferTargets(id) + copyTargets(dest)) {
+                val moved = call { NativeCore.nativeMoveStorage(id, dest, savedElsewhere(id)) }
+                if (isOk(moved) && instance != null && source != null && StorageManager.isStagingPath(c, source)) {
+                    manualCopyMoves[id] = instance
+                }
+                moved
+            } ?: cleanupBusy()
         }
         // Out of app storage, a copy into the picked folder that failed is no longer owed: the row stops saying so.
         if (isOk(res)) {
@@ -4743,6 +4761,39 @@ object EngineHost {
         }
         pollNow()
         return res
+    }
+
+    /** Retire a staging copy only after Rust has finished the move to direct storage. */
+    private fun reconcileManualCopyMoves(torrents: List<Map<String, Any?>>, copyPoll: Any) {
+        val c = ctx ?: return
+        if (manualCopyMoves.isEmpty()) return
+        for (t in torrents) {
+            val id = t["id"] as? String ?: continue
+            val instance = manualCopyMoves[id] ?: continue
+            val folder = t["output_folder"] as? String ?: continue
+            if (t["state"] == "MOVING") continue
+            val lease = copying.reserveCleanup(copyPoll, copyTargets(folder) + "row:$id") ?: continue
+            try {
+                val detail = call { NativeCore.nativeGetDetail(id) }
+                if (!isOk(detail)) continue
+                val current = detail["snapshot"] as? Map<*, *> ?: continue
+                if (RemovalIdentity.matches(instance, current["transferInstance"] as? String) &&
+                    current["output_folder"] == folder && current["state"] != "MOVING" && detail["keeps_files"] == false
+                ) {
+                    if (!StorageManager.isStagingPath(c, folder) && !retireCopyRecords(c, id)) continue
+                    manualCopyMoves.remove(id, instance)
+                }
+            } finally {
+                copying.finishCleanup(lease)
+            }
+        }
+    }
+
+    /** Remove the deletion proof durably before dropping the copied names and folder markers. */
+    private fun retireCopyRecords(c: Context, id: String): Boolean = synchronized(selectionLock) {
+        if (!forgetTorrentCopyProofs(c, id)) return@synchronized false
+        StorageManager.clearCopied(c, id)
+        true
     }
 
     /** Different st_dev means a copy instead of a rename. Unknown counts as cross-volume, which is the safe side. */
@@ -5025,13 +5076,24 @@ object EngineHost {
         id: String, action: String, indices: List<Int>, dir: String, selectionJson: String,
     ): Map<String, Any?> {
         val extra = when {
+            action == "replace_mismatch" -> (Json.parseObject(selectionJson)["outputFolder"] as? String)
+                ?.let { copyTargets(it) } ?: setOf("*")
             dir.startsWith("content://") -> SafStorageManager.treeToPosixPath(Uri.parse(dir))
                 ?.let { copyTargets(it) } ?: setOf("*")
             dir.isNotBlank() -> copyTargets(dir)
             else -> emptySet()
         }
         return admitting {
-            copying.startRows(transferTargets(id) + extra) { resolveFilesOwned(id, action, indices, dir, selectionJson) } ?: cleanupBusy()
+            val targets = transferTargets(id) + extra
+            val resolve = { resolveFilesOwned(id, action, indices, dir, selectionJson) }
+            if (action != "replace_mismatch") return@admitting copying.startRows(targets, resolve) ?: cleanupBusy()
+            // Hold off overlapping starts and removals while the provider deletes the authorized files.
+            val lease = copying.reserveCleanup(null, targets) ?: return@admitting cleanupBusy()
+            try {
+                resolve()
+            } finally {
+                copying.finishCleanup(lease)
+            }
         }
     }
 
@@ -5050,24 +5112,6 @@ object EngineHost {
             snapshot?.get("health") == "files_foreign"
         } else false
         if (isImporting && !foreignChoice) stagedImportBusy(id, recoverUntracked = false)?.let { return it }
-        // Replace for another app's files a take-over left: the engine can't delete them by path, so they go through
-        // the folder the person allowed first.
-        if (action == "replace_mismatch") {
-            val c = ctx ?: return Json.failure("NOT_READY", "Maglev isn't ready yet.")
-            val detail = call { NativeCore.nativeGetDetail(id) }
-            val snap = detail["snapshot"] as? Map<*, *>
-            val folder = snap?.get("output_folder") as? String
-            val wanted = (snap?.get("mismatch_files") as? List<*>)?.mapNotNull { (it as? Number)?.toInt() }.orEmpty().toSet()
-            val paths = (detail["files"] as? List<*>).orEmpty().mapNotNull { f ->
-                val m = f as? Map<*, *> ?: return@mapNotNull null
-                val index = (m["index"] as? Number)?.toInt() ?: return@mapNotNull null
-                val rel = m["path"] as? String ?: return@mapNotNull null
-                if (folder != null && index in wanted) java.io.File(folder, rel).path else null
-            }
-            if (!com.maglev.engine.storage.Takeover.deleteForeign(c, paths)) {
-                return Json.failure("PERMISSION", "No access to this folder")
-            }
-        }
         // "Pick folder" hands over a SAF tree URI; Rust needs the POSIX path behind it, as Move does.
         var target = dir
         if (dir.startsWith("content://")) {
@@ -5085,7 +5129,9 @@ object EngineHost {
         }
         resolvesInFlight.incrementAndGet()
         val res = try {
-            call { NativeCore.nativeResolveFiles(id, action, Json.toJson(indices), target, selectionJson, savedElsewhere(id)) }
+            val saved = savedElsewhere(id)
+            if (action == "replace_mismatch") deleteForeignMismatches(id, indices, selectionJson, saved)?.let { return it }
+            call { NativeCore.nativeResolveFiles(id, action, Json.toJson(indices), target, selectionJson, saved) }
         } finally {
             resolvesInFlight.decrementAndGet()
         }
@@ -5093,6 +5139,50 @@ object EngineHost {
         if (action != "stop" && isOk(res)) ctx?.let { NotStarted.clear(it, DownloadNoticeModel.keyOfTorrent(id)) }
         pollNow()
         return res
+    }
+
+    /** Provider deletion must pass the engine's checks before it runs, since Rust cannot undo it. */
+    private fun deleteForeignMismatches(
+        id: String, indices: List<Int>, selectionJson: String, saved: String,
+    ): Map<String, Any?>? {
+        val c = ctx ?: return Json.failure("NOT_READY", "Maglev isn't ready yet.")
+        val detail = call { NativeCore.nativeGetDetail(id) }
+        if (!isOk(detail)) return detail
+        val snap = detail["snapshot"] as? Map<*, *> ?: return staleTransfer()
+        val selection = Json.parseObject(selectionJson)
+        val instance = selection["transferInstance"] as? String
+        if (snap["health"] != "files_mismatch" || !RemovalIdentity.matches(instance, snap["transferInstance"] as? String)) {
+            return staleTransfer()
+        }
+        when (snap["state"]) {
+            "MOVING" -> return Json.failure("INVALID_STATE", "This torrent is moving. Wait for the move to finish.")
+            "CHECKING", "INITIALIZING" -> return Json.failure("INVALID_STATE", "Wait until the torrent has been checked.")
+        }
+        val oldFiles = Json.failure("PERMISSION", "That folder holds the old files. Pick a different folder.")
+        if (detail["keeps_files"] != false) return oldFiles
+        val folder = snap["output_folder"] as? String ?: return staleTransfer()
+        if (selection["outputFolder"] != folder) return staleTransfer()
+        val wanted = (snap["mismatch_files"] as? List<*>)?.mapNotNull { (it as? Number)?.toInt() }.orEmpty().toSet()
+        val files = Json.list(selection["files"])
+        if (wanted.isEmpty() || indices.size != wanted.size || indices.toSet() != wanted || files.size != wanted.size) {
+            return staleTransfer()
+        }
+        val chosen = files.associate { file ->
+            val index = (file["index"] as? Number)?.toInt() ?: return staleTransfer()
+            val path = file["path"] as? String ?: return staleTransfer()
+            index to path
+        }
+        val current = Json.list(detail["files"]).mapNotNull { file ->
+            val index = (file["index"] as? Number)?.toInt() ?: return@mapNotNull null
+            val rel = file["path"] as? String ?: return@mapNotNull null
+            if (index in wanted) index to rel else null
+        }.toMap()
+        if (chosen.size != wanted.size || chosen != current) return staleTransfer()
+        val paths = current.values.map { File(folder, it).path }
+        val inUse = filesInUse(id, paths, saved)
+        if (inUse == null || inUse.isNotEmpty()) return oldFiles
+        return if (com.maglev.engine.storage.Takeover.deleteForeign(c, paths)) null
+        else Json.failure("PERMISSION", "No access to this folder")
     }
 
     // endregion

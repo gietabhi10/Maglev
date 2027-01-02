@@ -1,5 +1,10 @@
 # Continue from files already in the folder
 
+`ReplaceSelection.tla` checks the answer to the mismatch sheet. Replace is accepted only
+while the displayed torrent instance, output folder, and exact mismatched files agree
+with the current row. `ReplaceOnlyFiles.cfg` shows that the same file indices can remain
+after a move or a remove and re-add, so the indices alone cannot authorize deletion.
+
 A torrent's folder can already hold some of its files: Maglev's own (from a transfer removed with its files kept) or another app's (another downloader, or an earlier install of Maglev). Maglev's own files are read by librqbit's check. Another app's files can't be opened by path on Android 11 and later, so after you allow the folder in Android's picker, Maglev reads each one through the document provider, hashes the torrent's pieces while it copies the bytes into a temporary file of its own, and swaps the copy in: the original is deleted through the provider, then the copy is renamed. Files that don't match are never written over or deleted without your answer.
 
 Design: [handbook/designs/continue-existing-files.md](../../handbook/designs/continue-existing-files.md). This model covers the torrent case: the dialog, the picker, the check and swap, your answer for files that don't match, another app changing a file meanwhile, and Android closing Maglev at any step. File links and video downloads reuse the same rules for one file and are not modelled separately.

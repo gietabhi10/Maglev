@@ -273,13 +273,14 @@ async function main() {
     check('Open and Share pass the recorded path and skip the bare-name lookup', /recorded\[loc\.second\]/.test(host) && /if \(treeExact\) return null/.test(fa));
     const del = host.slice(host.indexOf('fun deleteTorrent('), host.indexOf('private fun stagedFilesOf('));
     check('Delete with files only uses proven documents captured before retiring the row',
-      del.includes('if (deleteFiles && recordedTree != null)') && del.includes('val recordedTree = StorageManager.copiedFilesTree(c, id)') &&
+      del.includes('if (deleteFiles && inStaging && recordedTree != null)') && del.includes('val recordedTree = StorageManager.copiedFilesTree(c, id)') &&
+      del.includes('snapshot?.get("state") != "MOVING" && StorageManager.isStagingPath(c, folder)') &&
       del.includes('copies = SafStorageManager.torrentProofsInTree(receipts, recordedTree, recordedTree).values.distinct()') &&
       saf.includes('if (!hasPersistedPermission(context, tree)) return false') &&
       del.includes('val toDelete = copies') && del.includes('val copiesSettled = cleanCopies()') && del.includes('copying.finishCleanup(lease)') &&
       del.includes('for (proof in toDelete) SafStorageManager.deleteProvenTorrentDocument(c, recordedTree, proof)') &&
       !/deleteFromTree\(|deleteDocument\(/.test(del) &&
-      del.indexOf('if (deleteFiles && recordedTree != null)') < del.indexOf('rowRetired = true'));
+      del.indexOf('if (deleteFiles && inStaging && recordedTree != null)') < del.indexOf('rowRetired = true'));
     check('files another torrent uses are taken out before the delete, in both removals',
       /val shared = keepSharedCopies\(c, id, owed\)\s*copies = copies - shared[^\n]*\s*owed = owed - shared/.test(del) &&
       del.indexOf('keepSharedCopies(') < del.indexOf('changeOwedCopyDeletes(c)') && del.indexOf('keepSharedCopies(') < del.indexOf('val toDelete = copies') &&
@@ -313,6 +314,15 @@ async function main() {
       moveVerification.indexOf('proofHolds(') < moveVerification.indexOf('reserveCleanup(') &&
       moveVerification.indexOf('reserveCleanup(') < moveVerification.indexOf('moveOnPlan(c, id, tree) != plan') &&
       host.includes('proofs.all { SafStorageManager.metadataHolds(c, it) }'));
+    check('move-on retires SAF records only after a proven switch finishes',
+      /val moved = call \{ NativeCore\.nativeShareFromSaved\(id, plan\.saved, plan\.unproven\) \}\s*if \(isOk\(moved\) && moved\["result"\] == "moved" && !plan\.unproven\) retireCopyRecords\(c, id\)/.test(moveVerification));
+    const moveRecords = host.slice(host.indexOf('private fun reconcileManualCopyMoves('), host.indexOf('private fun crossVolume('));
+    check('manual moves retire SAF records only for the same settled torrent in direct storage',
+      /copying\.reserveCleanup\(copyPoll, copyTargets\(folder\) \+ "row:\$id"\)/.test(moveRecords) &&
+      /val detail = call \{ NativeCore\.nativeGetDetail\(id\) \}[\s\S]*?\["output_folder"\] == folder[\s\S]*?retireCopyRecords\(c, id\)/.test(moveRecords) &&
+      moveRecords.includes('StorageManager.isStagingPath(c, folder)') &&
+      moveRecords.includes('RemovalIdentity.matches(instance, current["transferInstance"] as? String)') &&
+      moveRecords.includes('current["state"] != "MOVING" && detail["keeps_files"] == false'));
     check('freeing staged files only trusts the recorded copy', /written\[rel\]/.test(sm));
     check('Remove file reads only a record of the current folder', rm.includes('val tree = StorageManager.deliveryTree(c, id, folder)') &&
       rm.includes('if (tree != null && StorageManager.copiedFilesTree(c, id) == tree)') &&

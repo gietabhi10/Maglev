@@ -689,6 +689,8 @@ export interface FileRemovalEntry {
 export interface FileRemovalSelection {
   transferInstance: string;
   files: readonly FileRemovalEntry[];
+  /** The displayed folder is required when replacing files that do not match. */
+  outputFolder?: string;
 }
 
 export interface DetailFile {

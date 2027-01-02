@@ -10,6 +10,7 @@ const read = (name) => fs.readFileSync(path.join(__dirname, '..', name), 'utf8')
 const kotlin = 'modules/maglev-engine/android/src/main/java/com/maglev/engine';
 const host = read(kotlin + '/EngineHost.kt');
 const core = read(kotlin + '/NativeCore.kt');
+const takeover = read(kotlin + '/storage/Takeover.kt');
 const add = read('native/maglev-core/src/engine/add.rs');
 const restore = read('native/maglev-core/src/engine/control.rs');
 const localAdd = host.split('private fun addLocalTorrent(')[1].split('private fun takeQueued(')[0];
@@ -95,16 +96,31 @@ function checkGuardedFolderChoice(source) {
   const entry = source.split('fun resolveFiles(')[1]?.split('\n    }')[0] || '';
   const choice = source.split('private fun resolveFilesOwned(')[1]?.split('\n    }')[0] || '';
   assert.equal((source.match(/\bresolveFilesOwned\(/g) || []).length, 2, 'folder choice must have exactly one caller');
-  assert.match(entry, /val extra = when \{\s*dir\.startsWith\("content:\/\/"\) -> SafStorageManager\.treeToPosixPath\(Uri\.parse\(dir\)\)\s*\?\.let \{ copyTargets\(it\) \} \?: setOf\("\*"\)\s*dir\.isNotBlank\(\) -> copyTargets\(dir\)\s*else -> emptySet\(\)\s*\}/);
-  assert.match(entry, /return admitting \{\s*copying\.startRows\(transferTargets\(id\) \+ extra\) \{ resolveFilesOwned\(id, action, indices, dir, selectionJson\) \} \?: cleanupBusy\(\)\s*\}/);
+  assert.match(entry, /val extra = when \{[\s\S]*?dir\.startsWith\("content:\/\/"\) -> SafStorageManager\.treeToPosixPath\(Uri\.parse\(dir\)\)\s*\?\.let \{ copyTargets\(it\) \} \?: setOf\("\*"\)\s*dir\.isNotBlank\(\) -> copyTargets\(dir\)\s*else -> emptySet\(\)\s*\}/);
+  assert.match(entry, /return admitting \{\s*val targets = transferTargets\(id\) \+ extra\s*val resolve = \{ resolveFilesOwned\(id, action, indices, dir, selectionJson\) \}\s*if \(action != "replace_mismatch"\) return@admitting copying\.startRows\(targets, resolve\) \?: cleanupBusy\(\)/);
   assert.match(choice, /val foreignChoice = if \(isImporting && action == "folder"\) \{[\s\S]*?snapshot\?\.get\("health"\) == "files_foreign"\s*\} else false\s*if \(isImporting && !foreignChoice\) stagedImportBusy\(id, recoverUntracked = false\)\?\.let \{ return it \}/);
-  assert.match(choice, /if \(foreignChoice\) \{\s*NotStarted\.held \{\s*if \(hostPauseAll\.importIsActive\(key\)\) return@held false\s*hostPauseAll\.releaseImportForChoice\(key\)\s*\}\.let \{ allowed -> if \(!allowed\) return importSaveFailure\(\) \}\s*\}[\s\S]*?NativeCore\.nativeResolveFiles\(id, action, Json\.toJson\(indices\), target, selectionJson, savedElsewhere\(id\)\)/);
+  assert.match(choice, /if \(foreignChoice\) \{\s*NotStarted\.held \{\s*if \(hostPauseAll\.importIsActive\(key\)\) return@held false\s*hostPauseAll\.releaseImportForChoice\(key\)\s*\}\.let \{ allowed -> if \(!allowed\) return importSaveFailure\(\) \}\s*\}[\s\S]*?NativeCore\.nativeResolveFiles\(id, action, Json\.toJson\(indices\), target, selectionJson, saved\)/);
   assert.equal((choice.match(/\bNativeCore\.nativeResolveFiles\(/g) || []).length, 1);
 }
 
 test('Recheck on READY actually checks and a foreign-file hold can choose a folder', () => {
   assert.match(host, /step == HostPauseAllState\.Step\.CHECK \|\| userRecheck[\s\S]*NativeCore\.nativeRecheck\(id, userRecheck\)/);
   checkGuardedFolderChoice(host);
+});
+
+test('Replace validates the current row and all ownership before deleting any foreign file', () => {
+  const entry = host.split('fun resolveFiles(')[1].split('\n    }')[0];
+  const choice = host.split('private fun resolveFilesOwned(')[1].split('\n    }')[0];
+  const preflight = host.split('private fun deleteForeignMismatches(')[1]?.split('\n    }')[0] ?? '';
+  assert.match(entry, /action == "replace_mismatch" -> \(Json\.parseObject\(selectionJson\)\["outputFolder"\] as\? String\)\s*\?\.let \{ copyTargets\(it\) \} \?: setOf\("\*"\)/);
+  assert.match(entry, /val lease = copying\.reserveCleanup\(null, targets\) \?: return@admitting cleanupBusy\(\)\s*try \{\s*resolve\(\)\s*\} finally \{\s*copying\.finishCleanup\(lease\)/);
+  assert.match(choice, /if \(action == "replace_mismatch"\) deleteForeignMismatches\(id, indices, selectionJson, saved\)\?\.let \{ return it \}[\s\S]*?nativeResolveFiles/);
+  assert.match(preflight, /if \(!isOk\(detail\)\) return detail[\s\S]*?"files_mismatch"[\s\S]*?RemovalIdentity\.matches\(instance, snap\["transferInstance"\] as\? String\)[\s\S]*?detail\["keeps_files"\] != false[\s\S]*?selection\["outputFolder"\] != folder[\s\S]*?indices\.toSet\(\) != wanted[\s\S]*?chosen != current[\s\S]*?filesInUse\(id, paths, saved\)[\s\S]*?if \(inUse == null \|\| inUse\.isNotEmpty\(\)\) return oldFiles[\s\S]*?Takeover\.deleteForeign/);
+});
+
+test('foreign replacement checks every grant and skips directories before issuing provider deletes', () => {
+  const deleteForeign = takeover.split('fun deleteForeign(')[1].split('\n    }')[0];
+  assert.match(deleteForeign, /Os\.lstat\(path\)[\s\S]*?if \(!OsConstants\.S_ISREG\(stat\.st_mode\)\) return false[\s\S]*?grantFor\(context, path\) \?: return false[\s\S]*?documentIn\(tree, path\) \?: return false[\s\S]*?for \(\(uri, target\) in targets\)[\s\S]*?now\.st_dev != before\.st_dev \|\| now\.st_ino != before\.st_ino[\s\S]*?SafStorageManager\.deleteDocument\(context, uri\)/);
 });
 
 test('a failed initial journal write keeps a paused recovery gate and permits abandon', () => {
@@ -160,9 +176,10 @@ for (const [name, check, source, original, replacement] of [
   ['the torrent start helper bypasses cleanup', checkManualRecheck, host,
     'copying.startRows(transferTargets(id), block) ?: cleanupBusy()', 'block()'],
   ['folder choice omits the destination from cleanup admission', checkGuardedFolderChoice, host,
-    'copying.startRows(transferTargets(id) + extra)', 'copying.startRows(transferTargets(id))'],
+    'val targets = transferTargets(id) + extra', 'val targets = transferTargets(id)'],
   ['folder choice skips cleanup checks for an opaque destination', checkGuardedFolderChoice, host,
-    '?.let { copyTargets(it) } ?: setOf("*")', '?.let { copyTargets(it) } ?: emptySet()'],
+    'SafStorageManager.treeToPosixPath(Uri.parse(dir))\n                ?.let { copyTargets(it) } ?: setOf("*")',
+    'SafStorageManager.treeToPosixPath(Uri.parse(dir))\n                ?.let { copyTargets(it) } ?: emptySet()'],
   ['folder choice ignores failure to save the import gate', checkGuardedFolderChoice, host,
     '}.let { allowed -> if (!allowed) return importSaveFailure() }', '}'],
   ['abandon requires a receipt', checkPausedAbandon, localAdd,

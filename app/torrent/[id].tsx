@@ -354,13 +354,17 @@ export default function TorrentDetailScreen() {
             .catch(() => send({ type: 'PICK_FAILED' }));
           break;
         case 'call': {
-          const target = e.action === 'stop' ? e.target : null;
+          const target = e.action === 'stop' || e.action === 'replace_mismatch' ? e.target : null;
           const targetId = target?.id ?? id;
           if (!targetId) {
             send({ type: 'RESULT_ERR', code: 'NOT_FOUND', message: '' });
             break;
           }
-          const selection = target ? { transferInstance: target.transferInstance, files: target.files } : undefined;
+          const selection = target ? {
+            transferInstance: target.transferInstance,
+            files: target.files,
+            outputFolder: e.action === 'replace_mismatch' ? e.target.outputFolder : undefined,
+          } : undefined;
           maglevEngine
             .resolveFiles(targetId, e.action, e.indices, e.dir, selection)
             .then((res) => send(res.ok ? { type: 'RESULT_OK' } : { type: 'RESULT_ERR', code: res.code, message: engineText(res, '') }))
@@ -964,6 +968,12 @@ export default function TorrentDetailScreen() {
     router.replace({ pathname: '/add-torrent', params: { source: url } });
   }, [removeTransfer, id, router, showNotice, snap]);
 
+  const replaceMismatches = useCallback(() => {
+    const target = captureFileSelection(snap, detailFiles ?? [], snap?.mismatchFiles ?? []);
+    const outputFolder = snap?.outputFolder;
+    sendFh({ type: 'REPLACE_MISMATCH', target: target && outputFolder ? { ...target, outputFolder } : null });
+  }, [snap, detailFiles, sendFh]);
+
   const handleBannerButton = useCallback(
     (button: BannerButtonId) => {
       switch (button) {
@@ -983,7 +993,7 @@ export default function TorrentDetailScreen() {
           sendFh({ type: 'SKIP_MISMATCH' });
           return;
         case 'replace':
-          sendFh({ type: 'REPLACE_MISMATCH' });
+          replaceMismatches();
           return;
         case 'stopSharing':
           sendFh({ type: 'STOP_SHARING' });
@@ -1011,7 +1021,7 @@ export default function TorrentDetailScreen() {
           return;
       }
     },
-    [fh.stopTarget, askDelete, handleFreeSpace, handleKeepTrying, handleTryTorrent, sendFh, id, showNotice],
+    [fh.stopTarget, askDelete, handleFreeSpace, handleKeepTrying, handleTryTorrent, replaceMismatches, sendFh, id, showNotice],
   );
 
   const handleErrorAction = useCallback(
@@ -1179,7 +1189,7 @@ export default function TorrentDetailScreen() {
   const choice = choiceOpen && !existingSheet && !snap.takingOver ? folderChoiceDialog(fh, snap.holdReason) : null;
   const answerSheet = (id: SheetButtonId) => {
     if (id === 'skip') sendFh({ type: 'SKIP_MISMATCH' });
-    else if (id === 'replace') sendFh({ type: 'REPLACE_MISMATCH' });
+    else if (id === 'replace') replaceMismatches();
     else if (id === 'newFolder') sendFh({ type: 'PICK_FOLDER' });
     else if (id === 'notNow') setChoiceOpen(false);
     else if (id === 'continue') void continueTakeOver();
