@@ -33,11 +33,38 @@ async function main() {
   assert.equal(uiLocale(), 'en');
   assert.equal(formatLocale(), 'en-US');
   console.log('  ok   App choice, system locale, script matching and English fallback');
-  const { formatDateTime, formatDate, formatTime } = await import('../utils/i18n/locale.ts');
+  const { formatGroupedNumber, formatDateTime, formatDate, formatTime } = await import('../utils/i18n/locale.ts');
   const epoch = new Date(0);
   assert.equal(formatDateTime(epoch), epoch.toLocaleString());
   assert.equal(formatDate(epoch), epoch.toLocaleDateString());
   assert.equal(formatTime(epoch), epoch.toLocaleTimeString());
+  const NumberFormat = Intl.NumberFormat;
+  let numberFormatsBuilt = 0;
+  Intl.NumberFormat = class extends NumberFormat {
+    constructor(...args) { super(...args); numberFormatsBuilt++; }
+  };
+  try {
+    assert.equal(formatGroupedNumber(1234), new NumberFormat(formatLocale()).format(1234));
+    assert.equal(formatGroupedNumber(5678), new NumberFormat(formatLocale()).format(5678));
+    assert.equal(numberFormatsBuilt, 1, 'repeated counts reuse one locale formatter');
+  } finally { Intl.NumberFormat = NumberFormat; }
+  const sample = new Date(2026, 1, 3, 14, 5, 9);
+  for (const options of [undefined, {}, { hour: 'numeric' }, { timeZone: 'UTC' },
+    { dateStyle: 'medium' }, { year: 'numeric', month: 'short', day: 'numeric' }]) {
+    assert.equal(formatDateTime(sample, options), sample.toLocaleString(undefined, options));
+    if (options?.dateStyle === undefined) assert.equal(formatTime(sample, options), sample.toLocaleTimeString(undefined, options));
+    assert.equal(formatDate(sample, options), sample.toLocaleDateString(undefined, options));
+  }
+  const { createApp } = require('./lib/render-screen');
+  const android = { phone: 'en-US', android: 'en', agreed: 'en' };
+  const regional = createApp({ stubs: { expo: { __esModule: true, requireOptionalNativeModule: () => ({
+    appLanguage: () => ({ ...android }), setAppLanguage: () => {}, forgetStartLink: () => {},
+  }) } } });
+  const regionalLocale = regional.use('utils/i18n/locale');
+  assert.equal(regionalLocale.formatDate(sample), sample.toLocaleDateString('en-US'));
+  android.phone = 'en-GB';
+  regionalLocale.readLanguagePlaces();
+  assert.equal(regionalLocale.formatDate(sample), sample.toLocaleDateString('en-GB'), 'a changed phone region invalidates date formatters');
   const { formatPlural } = await import('../utils/i18n/format.ts');
   const items = { one: '{{count}} item', other: '{{count}} items' };
   assert.equal(formatPlural(items, 'en', 1000, { count: '1,000' }), '1,000 items');
