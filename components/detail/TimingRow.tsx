@@ -10,7 +10,7 @@ import { useTheme } from '../../context/ThemeContext';
 import { ThemeColors, radius, spacing, type } from '../../constants/theme';
 import { fmtSize, timingView, type TimingInput } from '../../utils/stats/format';
 import { PixelIcon } from '../PixelIcon';
-import { PressableScale, Sheet } from '../ui';
+import { PressableScale, Sheet, useNarrowText } from '../ui';
 import { timeRowsCopy } from '../../constants/copy';
 import { joinList } from '../../constants/joinedListCopy';
 import { transfersCopy } from '../../constants/transfersCopy';
@@ -122,25 +122,27 @@ function TimingDetails({ timing }: { timing: TimingInput }) {
 type S = ReturnType<typeof makeStyles>;
 
 function Row({ k, v, s, first }: { k: string; v: string; s: S; first?: boolean }) {
+  const narrow = useNarrowText();
   return (
-    <View style={[s.trow, first && s.first]} accessible accessibilityLabel={transfersCopy.timing.row({ label: k, value: v })}>
+    <View style={[s.trow, narrow && s.stacked, first && s.first]} accessible accessibilityLabel={transfersCopy.timing.row({ label: k, value: v })}>
       <Text style={s.tl}>{k}</Text>
-      <Text style={s.tv}>{v}</Text>
+      <Text style={[s.tv, narrow && s.left]}>{v}</Text>
     </View>
   );
 }
 
 function Strip({ s, title, total, parts }: { s: S; title: string; total: string; parts: { id: string; label: string; value: string; n: number; color: string }[] }) {
+  const narrow = useNarrowText();
   return (
     <View style={s.strip} accessible accessibilityLabel={transfersCopy.timing.breakdown({ title, total, parts: joinList(parts.map(({ label, value }) => transfersCopy.timing.row({ label, value }))) })}>
-      <View style={s.hd}>
+      <View style={[s.hd, narrow && s.stacked]}>
         <Text style={s.tl}>{title}</Text>
         <Text style={s.hv}>{total}</Text>
       </View>
       <View style={s.lane}>
         {parts.map((p) => (p.n > 0 ? <View key={p.id} style={[s.seg, { flex: p.n, backgroundColor: p.color }]} /> : null))}
       </View>
-      <View style={s.keys}>
+      <View style={[s.keys, narrow && s.keysStacked]}>
         {parts.map((p) => (
           <View key={p.id} style={s.key}>
             <View style={[s.sw, { backgroundColor: p.color }]} />
@@ -164,6 +166,9 @@ const makeStyles = (c: ThemeColors) =>
     k: { ...type.body, fontSize: type.size.xs, color: c.textMuted, marginBottom: 2 },
     v: { ...type.monoBold, fontSize: type.size.md, color: c.text },
     trow: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md, paddingVertical: spacing.md, borderTopWidth: 1, borderTopColor: c.border },
+    stacked: { flexDirection: 'column', alignItems: 'flex-start', gap: spacing.xs },
+    left: { textAlign: 'left' },
+    keysStacked: { flexDirection: 'column' },
     first: { borderTopWidth: 0 },
     tl: { ...type.body, fontSize: type.size.md, color: c.textMuted },
     tv: { ...type.mono, fontSize: type.size.base, color: c.text, flexShrink: 1, textAlign: 'right' },
@@ -173,7 +178,7 @@ const makeStyles = (c: ThemeColors) =>
     lane: { height: 10, flexDirection: 'row', gap: 2 },
     seg: { height: 10, borderRadius: 2 },
     keys: { flexDirection: 'row', flexWrap: 'wrap', columnGap: spacing.lg, rowGap: spacing.sm },
-    key: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+    key: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', flexShrink: 1, gap: spacing.sm },
     sw: { width: 8, height: 8, borderRadius: 2 },
     kt: { ...type.body, fontSize: type.size.sm, color: c.textMuted },
     kv: { ...type.mono, fontSize: type.size.sm, color: c.text },

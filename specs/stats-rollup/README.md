@@ -73,3 +73,5 @@ stateDiagram-v2
 - **Moving the baseline from the kv store into the database.** It is a copy and then a delete, and running it twice is harmless; see the spec.
 - **Milestones, month parts and records.** They are written in the same transactions as the rows they come from.
 - **Ad-block counters.** They are plain day sums, written from memory once a minute. Losing up to a minute of counts when Android closes Maglev is accepted.
+
+`ForgetSheet.tla` covers the confirmation around forgetting history: while the operation runs the sheet cannot be dismissed, and either result is announced after it closes. It does not model the stored records themselves.

@@ -9,6 +9,7 @@ import { statsCopy as C, notices } from '../../constants/copy';
 import { ThemeColors, motion, spacing, type } from '../../constants/theme';
 import { useEngineActions } from '../../context/EngineContext';
 import { useTheme } from '../../context/ThemeContext';
+import { afterSheetCloses } from '../browser/FloatingSheet';
 import { Button, ButtonPair, ListRow, Sheet, Toggle } from '../ui';
 import { PixelIcon } from '../PixelIcon';
 import { forgetHistory } from '../../utils/stats';
@@ -83,15 +84,16 @@ export function PrivacySheets({ privacy, onClosePrivacy, forget, onCloseForget }
   const doForget = async () => {
     if (busy) return;
     setBusy(true);
+    let message = notices.statsForgotten;
     try {
       await forgetHistory();
-      showNotice({ message: notices.statsForgotten }, 4000);
     } catch {
-      showNotice({ message: notices.statsForgetFailed });
+      message = notices.statsForgetFailed;
     } finally {
       setBusy(false);
       onCloseForget();
     }
+    afterSheetCloses(() => showNotice({ message }, 4000));
   };
   return (
     <>
@@ -110,12 +112,12 @@ export function PrivacySheets({ privacy, onClosePrivacy, forget, onCloseForget }
           <Button label={p.close} variant="secondary" fullWidth onPress={onClosePrivacy} />
         </View>
       </Sheet>
-      <Sheet visible={forget} onClose={onCloseForget} title={C.forget.title}>
+      <Sheet visible={forget} onClose={busy ? () => {} : onCloseForget} title={C.forget.title}>
         <Text style={styles.itemWhat}>{C.forget.body}</Text>
         <View style={styles.actions}>
           <ButtonPair>
-            <Button label={C.forget.confirm} variant="dangerFilled" fullWidth disabled={busy} onPress={doForget} />
-            <Button label={C.forget.cancel} variant="secondary" fullWidth onPress={onCloseForget} />
+            <Button label={C.forget.confirm} variant="dangerFilled" fullWidth loading={busy} onPress={doForget} />
+            <Button label={C.forget.cancel} variant="secondary" fullWidth disabled={busy} onPress={onCloseForget} />
           </ButtonPair>
         </View>
       </Sheet>

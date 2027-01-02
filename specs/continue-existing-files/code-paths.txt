@@ -10,3 +10,5 @@ modules/maglev-engine/android/src/main/java/com/maglev/engine/storage/SafStorage
 native/maglev-core/src/moves.rs
 native/maglev-core/src/takeover.rs
 native/maglev-core/src/engine/takeover.rs
+components/detail/ExistingFilesSheet.tsx
+components/detail/existingAnswerOutcome.ts
