@@ -24,6 +24,9 @@ const PLURAL_SUFFIX = new RegExp(`_(${PLURAL_CATEGORIES.join('|')})$`);
 // A name is a stable key, a whole subtree, or a prefix when it ends in *. Each list holds the question, every button under it
 // and the lines that say what happens, so no language shows half of it. Labels, explanations, lists and status lines stay out.
 const SENSITIVE_FLOWS = {
+  'remove assistant key': { ui: ['decision.assistantKey', 'decision.confirm.assistantKey', 'decision.cancel.assistantKey'] },
+  'remove OpenSubtitles key': { ui: ['decision.subtitleKey', 'decision.confirm.subtitleKey', 'decision.cancel.subtitleKey'] },
+  'remove indexer': { ui: ['decision.indexer', 'decision.confirm.indexer', 'decision.cancel.indexer'] },
   // Files
   'clear finished transfers': {
     ui: ['transfers.transferList.clearTitle', 'transfers.transferList.clearBody', 'transfers.transferList.clear', 'decision.cancel.clearFinished'],

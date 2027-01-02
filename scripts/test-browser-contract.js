@@ -1177,6 +1177,43 @@ check('injected :style() writes a style once, also when the browser spells the v
   assert.strictEqual(styled('top: 1px; color: red', 'top: 1px').writes, 0, 'another order is no other style');
 });
 
+check('a leading path rule scopes a later selector without scanning a different page', () => {
+  const body = /private const val HIDER_BODY = """([\s\S]*?)"""/.exec(read(`${BROWSER}/filters/CosmeticScripts.kt`))[1];
+  const functions = body.slice(body.indexOf('    function regexOf'), body.indexOf('    function sameStyle'));
+  const selectors = [];
+  const ad = { textContent: 'Sponsored' };
+  const document = { querySelectorAll: (selector) => { selectors.push(selector); return [ad]; } };
+  const location = { pathname: '/news', search: '?ref=home' };
+  const find = vm.runInNewContext(`(function () { ${functions}\nreturn find; })()`, { document, location });
+  const filter = { selector: [
+    { type: 'matches-path', arg: '/article\\?view=full/' },
+    { type: 'css-selector', arg: ' .ad' },
+    { type: 'has-text', arg: 'Sponsored' },
+  ] };
+  assert.strictEqual(find(filter).length, 0);
+  assert.deepStrictEqual(selectors, []);
+  location.pathname = '/article';
+  location.search = '?view=full';
+  assert.strictEqual(find(filter)[0], ad);
+  assert.deepStrictEqual(selectors, [' .ad']);
+  assert.strictEqual(find({ selector: [filter.selector[0]] }).length, 0, 'a path rule alone never selects the document');
+});
+
+check('a procedural child selector is evaluated relative to the filtered element', () => {
+  const body = /private const val HIDER_BODY = """([\s\S]*?)"""/.exec(read(`${BROWSER}/filters/CosmeticScripts.kt`))[1];
+  const functions = body.slice(body.indexOf('    function regexOf'), body.indexOf('    function sameStyle'));
+  const directChild = {};
+  const scoped = { textContent: 'Sponsored', querySelectorAll: (selector) => selector === ':scope > .ad' ? [directChild] : [] };
+  const document = { querySelectorAll: (selector) => selector === '.card' ? [scoped] : [] };
+  const find = vm.runInNewContext(`(function () { ${functions}\nreturn find; })()`, { document });
+  const filter = { selector: [
+    { type: 'css-selector', arg: '.card' },
+    { type: 'has-text', arg: 'Sponsored' },
+    { type: 'css-selector', arg: ' > .ad' },
+  ] };
+  assert.strictEqual(find(filter)[0], directChild);
+});
+
 // The hider, run on a page with these elements. The timers run in turn, up to `turns` of them.
 function hidden(r, elements, turns = 6) {
   const log = { asked: [], timers: [], observers: [] };

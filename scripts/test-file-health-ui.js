@@ -17,6 +17,11 @@ async function main() {
   const m = await import('../components/detail/fileHealthMachine.ts');
   const { buildMagnet } = await import('../components/detail/magnet.ts');
   const adm = await import('../utils/admission.ts');
+  const { existingAnswerOutcome } = await import('../components/detail/existingAnswerOutcome.ts');
+  check('rejected existing-file answers become a recoverable failure', await existingAnswerOutcome(async () => { throw new Error('offline'); }, 'continue', true) === 'failed');
+  check('refused existing-file answers become a recoverable failure', await existingAnswerOutcome(async () => ({ ok: false }), 'continue', true) === 'failed');
+  check('keeping another app’s file produces the closing notice', await existingAnswerOutcome(async () => ({ ok: true }), 'keep', false) === 'kept');
+  check('keeping our own file needs no closing notice', await existingAnswerOutcome(async () => ({ ok: true }), 'keep', true) === 'answered');
 
   const step = (state, event) => {
     const r = m.fileHealthStep(state, event);

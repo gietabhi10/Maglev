@@ -41,10 +41,10 @@ check('held redirect: !request.isRedirect', /!request\.isRedirect/.test(sou));
 check('held redirect: loadedOnce', /&&\s*loadedOnce/.test(sou));
 check('held redirect: registrable part differs', /!RegistrableHost\.same\(uri\.host, currentHost\(\)\)/.test(sou));
 check('held redirect: kind "redirect" for ask and block', /emitRequest\(uri\.toString\(\), "redirect"\)/.test(sou) && /emitBlocked\(uri\.toString\(\), "redirect"\)/.test(sou));
-check('allowed or allow lets the redirect load (return false)', /PopupRules\.OPEN -> \{[\s\S]*?return false/.test(sou));
+check('an allowed cross-site jump goes through the normal navigation checks', /PopupRules\.OPEN -> Unit[\s\S]*?if \(decision != PopupRules\.OPEN\)[\s\S]*?return true[\s\S]*?val pending = upgrade/.test(sou));
 check('loadedOnce is set in onPageFinished', /onPageFinished[\s\S]*?loadedOnce = true/.test(view));
 check('loadedOnce resets in onPageStarted only for a non-redirect load', /if \(!redirectInFlight\) loadedOnce = false/.test(view));
-check('followRedirect uses mainFrameRefusal and a one-shot allowance', /fun followRedirect[\s\S]*?mainFrameRefusal[\s\S]*?followAllowUrl = clean/.test(view) && /followAllowUrl == uri\.toString\(\)/.test(sou));
+check('followRedirect uses mainFrameRefusal and a one-shot allowance', /fun followRedirect[\s\S]*?mainFrameRefusal[\s\S]*?openAllowedWeb\(url\)/.test(view) && /private fun openAllowedWeb[\s\S]*?followAllowUrl = target\s*loadMain\(target\)/.test(view) && /followAllowUrl == uri\.toString\(\)/.test(sou));
 check('registrable host: last two labels, or three under a fixed second-level list (co.uk style)', /takeLast\(take\)/.test(host) && /second in SECOND_LEVEL/.test(host) && /length == 2/.test(host) && /"co", "com"/.test(host));
 check('PopupRules.decide: untapped app is always blocked', /kind == "app" && !gesture\) return BLOCK/.test(host));
 

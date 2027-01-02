@@ -102,8 +102,12 @@ export function formatLocale(): string {
 
 /** Format a number with the active locale's digit grouping. */
 export function formatGroupedNumber(value: number): string {
-  return new Intl.NumberFormat(formatLocale()).format(value);
+  const locale = formatLocale();
+  if (numberFormatter?.locale !== locale) numberFormatter = { locale, formatter: new Intl.NumberFormat(locale) };
+  return numberFormatter.formatter.format(value);
 }
+
+let numberFormatter: { locale: string; formatter: Intl.NumberFormat } | undefined;
 
 /** The phone's own regional style while it speaks the app's language, else the app language's style. */
 function dateLocale(): string | undefined {

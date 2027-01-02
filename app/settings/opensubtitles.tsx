@@ -1,11 +1,12 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { decisionCopy } from '../../constants/decisionCopy';
 import { settingsBCopy } from '../../constants/settingsBCopy.ts';
 import { Linking, StyleSheet, Text, View } from 'react-native';
 import { Stack } from 'expo-router';
 import { useTheme } from '../../context/ThemeContext';
 import { ThemeColors, spacing, type } from '../../constants/theme';
 import { haptic } from '../../constants/haptics';
-import { Banner, Button, ListRow, ProgressBar, SectionHeader, SegmentedControl, TextField, Toggle } from '../../components/ui';
+import { Banner, Button, ButtonPair, Sheet, ListRow, ProgressBar, SectionHeader, SegmentedControl, TextField, Toggle } from '../../components/ui';
 import { Caption, Card, SettingsPage } from '../../components/settings/SettingsParts';
 import { useSubtitleSettings } from '../../components/subtitles-settings/useSubtitleSettings';
 import { useListsVersion } from '../../utils/lists/hooks';
@@ -43,6 +44,12 @@ export default function OpenSubtitlesSettings() {
   const [passwordDraft, setPasswordDraft] = useState('');
   const [signingIn, setSigningIn] = useState(false);
   const [banner, setBanner] = useState<StatusBanner | null>(null);
+  const [confirmRemove, setConfirmRemove] = useState(false);
+  const [removeFailed, setRemoveFailed] = useState(false);
+  const [removingKey, setRemovingKey] = useState(false);
+  const removing = useRef(false);
+  const removalConfirmed = useRef<object | null>(null);
+  const removalTicket = removalConfirmed.current;
 
   useEffect(() => {
     let alive = true;
@@ -130,14 +137,27 @@ export default function OpenSubtitlesSettings() {
     patchSub({ sourceEnabled: withSourceEnabled(sub, openSubtitlesProvider.id, true) });
   };
 
-  const handleRemoveKey = async () => {
-    haptic('warn');
-    await openSubtitlesPrefs.removeAll();
-    setKeyDraft('');
-    setPasswordDraft('');
-    setEditingKey(false);
-    setBanner(null);
-    patchSub({ sourceEnabled: withSourceEnabled(sub, openSubtitlesProvider.id, false) });
+  const handleRemoveKey = async (ticket: object | null) => {
+    if (removing.current || !ticket || removalConfirmed.current !== ticket) return;
+    removalConfirmed.current = null;
+    removing.current = true;
+    setRemovingKey(true);
+    try {
+      await openSubtitlesPrefs.removeAll();
+      setKeyDraft('');
+      setPasswordDraft('');
+      setEditingKey(false);
+      setBanner(null);
+      patchSub({ sourceEnabled: withSourceEnabled(sub, openSubtitlesProvider.id, false) });
+      setConfirmRemove(false);
+    } catch {
+      haptic('fail');
+      removalConfirmed.current = {};
+      setRemoveFailed(true);
+    } finally {
+      removing.current = false;
+      setRemovingKey(false);
+    }
   };
 
   const handleSignIn = async () => {
@@ -265,7 +285,7 @@ export default function OpenSubtitlesSettings() {
             {keyReady ? (
               <View style={s.actionsRow}>
                 <View style={s.flexBtn}>
-                  <Button label={copy.removeKey} variant="danger" fullWidth onPress={() => void handleRemoveKey()} testID="opensubtitles-remove" />
+                  <Button label={copy.removeKey} variant="danger" fullWidth onPress={() => { haptic('warn'); removalConfirmed.current = {}; setRemoveFailed(false); setConfirmRemove(true); }} testID="opensubtitles-remove" />
                 </View>
                 <View style={s.flexBtn}>
                   <Button label={copy.recheck} variant="secondary" fullWidth loading={checking} onPress={() => void handleTestKey()} testID="opensubtitles-recheck" />
@@ -394,6 +414,14 @@ export default function OpenSubtitlesSettings() {
       ) : null}
 
       <Caption>{copy.privacyCaption}</Caption>
+      <Sheet visible={confirmRemove} onClose={() => { if (!removing.current) { removalConfirmed.current = null; setConfirmRemove(false); } }} title={decisionCopy.subtitleKey.title}>
+        <Text style={s.meta}>{decisionCopy.subtitleKey.body}</Text>
+        {removeFailed ? <Banner tone="danger" title={copy.banners.saveFailedTitle} body={copy.banners.saveFailedBody} /> : null}
+        <ButtonPair>
+          <Button label={decisionCopy.confirm.subtitleKey} variant="dangerFilled" guardKey="opensubtitles-key" loading={removingKey} disabled={removingKey} fullWidth testID="opensubtitles-remove-confirm" onPress={() => void handleRemoveKey(removalTicket)} />
+          <Button label={decisionCopy.cancel.subtitleKey} variant="secondary" disabled={removingKey} fullWidth onPress={() => { if (!removing.current) { removalConfirmed.current = null; setConfirmRemove(false); } }} />
+        </ButtonPair>
+      </Sheet>
     </SettingsPage>
   );
 }
@@ -405,7 +433,7 @@ const makeStyles = (c: ThemeColors) =>
     formGap: { gap: spacing.md },
     actionsRow: { flexDirection: 'row', gap: spacing.sm },
     flexBtn: { flex: 1 },
-    actionsRight: { flexDirection: 'row', justifyContent: 'flex-end' },
+    actionsRight: { alignItems: 'flex-end' },
     signedBox: { gap: spacing.sm },
     mono: { ...type.mono, fontSize: type.size.md, color: c.text },
     meta: { ...type.body, fontSize: type.size.sm, color: c.textMuted },

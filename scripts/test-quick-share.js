@@ -277,7 +277,7 @@ async function main() {
       '../../utils/debridCopy': { DEBRID_NAMES: { premiumize: 'Premiumize' } },
       '../../utils/debridAccounts': { activeJobCount: async () => 0, isFreeTorBox: () => false, planText: () => null },
       '../browser/FloatingSheet': { afterSheetCloses: fn => handoffs.push(fn) },
-      '../motion': { useCopied: () => [] }, '../ui': { Sheet: 'Sheet', TextField: 'Input' },
+      '../motion': { useCopied: () => [] }, '../ui': { Banner: 'Banner', Sheet: 'Sheet', TextField: 'Input' },
     };
     require('node:vm').runInNewContext(js, { exports: screen, require: id => modules[id] ?? {} });
     const render = (visible, account = null) => {
@@ -530,6 +530,7 @@ async function main() {
     disconnects.splice(0).forEach(call => call.resolve({ ok: false, code: 'CANCELLED' }));
     await settle();
     render(true, connectedAccount);
+    check('disconnect failure is visible inside the confirmation sheet', nodes.some(n => n.type === 'Banner' && n.title === copy.disconnectFailed));
     nodes.find(n => n.label === copy.disconnect && n.variant === 'dangerFilled').onPress();
     check('a fresh confirmation callback can retry a failed Disconnect', disconnects.length === 1);
     disconnects.splice(0).forEach(call => call.resolve({ ok: true }));

@@ -241,7 +241,7 @@ check('kotlin: $removeparam cleans every top-level load the view starts, before 
     // Right after a cold start the lists may still be loading: the load waits for them off the main thread.
     /if \(cleanable\(url\) && !FilterStore\.ready\(\)\) \{[\s\S]*?FilterStore\.awaitPage\(context\)[\s\S]*?token == startToken/.test(start[0]) &&
     /httpsTryFor\(url\)/.test(begin[0]) &&
-    /val clean = withoutTracking\(url\)[\s\S]*?httpsTryFor\(clean\)/.test(follow[0]) &&
+    /openAllowedWeb\(url\)/.test(follow[0]) &&
     /private fun withoutTracking\(url: String\): String = if \(cleanable\(url\)\) FilterStore\.rewriteUrl\(url, url\) \?: url else url/.test(view) &&
     /val clean = FilterStore\.rewriteUrl\(url, url\)/.test(view);
 })());
@@ -373,7 +373,7 @@ check('app links pass the redirect rule before app navigation can start',
   /isAppScheme\(scheme\)[\s\S]+?NavRules\.blocksAppRedirect[\s\S]+?stopSiteRedirect\([^\n]+"app"[\s\S]+?handleAppNavigation/.test(mainOverride));
 check('both app-link entry points check a web fallback before loading it',
   /fun openApp\([\s\S]+?blockAppFallback\(fallback, source\)[\s\S]+?"fallbackBlocked"/.test(view) &&
-  /fun handleAppNavigation\([\s\S]+?!blockAppFallback\(fb, source\)[\s\S]+?loadMain\(fb\)/.test(view) &&
+  /fun handleAppNavigation\([\s\S]+?!blockAppFallback\(fb, source\)[\s\S]+?openAllowedWeb\(fb\)/.test(view) &&
   /fun blockAppFallback\([\s\S]+?NavRules\.blocksRedirect[\s\S]+?stopSiteRedirect\(url, "redirect", source, canOpenOnce = true/.test(view));
 check('a saved pair matches with or without a leading www on either side, but not other subdomains',
   sameRedirectPair(['example.com', 'idp.test'], ['www.example.com', 'www.idp.test']) &&
@@ -391,6 +391,22 @@ check('saved destinations use the exact pair for app fallbacks as well as in-tab
 check('the main-frame filter receives the navigation state and the redirect rules share one tap decision',
   /pendingUserNav = request\.hasGesture\(\)[\s\S]+?mainFrameRefusal\(uri, asked = pendingUserNav && !request\.isRedirect\)/.test(mainOverride) &&
   (mainOverride.match(/trustTap\(/g) ?? []).length === 1);
+check('automatically allowed cross-site web jumps reach the normal GET policy', (() => {
+  const held = mainOverride.slice(mainOverride.indexOf('if (held)'), mainOverride.indexOf('val pending = upgrade'));
+  return /PopupRules\.OPEN -> Unit/.test(held) &&
+    /PopupRules\.ASK -> emitRequest/.test(held) &&
+    /else -> emitBlocked/.test(held) &&
+    /return true/.test(held) && !/return false/.test(held) &&
+    /httpsTryFor\(url, request\.method/.test(mainOverride) &&
+    /equals\("GET", ignoreCase = true\)/.test(mainOverride);
+})());
+check('an app fallback is checked before taking the same clean HTTPS-first path as Open once', (() => {
+  const app = /private fun handleAppNavigation\([\s\S]*?\n    \}/.exec(view)?.[0] ?? '';
+  const helper = /private fun openAllowedWeb\(url: String\) \{[\s\S]*?\n    \}/.exec(view)?.[0] ?? '';
+  return /mainFrameRefusal\(Uri\.parse\(fb\), asked = gesture\) == null && !blockAppFallback\(fb, source\)\) \{\s*openAllowedWeb\(fb\)/.test(app) &&
+    /val clean = withoutTracking\(url\)[\s\S]*?httpsTryFor\(clean\)[\s\S]*?armUpgradeTimeout\(\)/.test(helper) &&
+    /followAllowUrl = target\s+loadMain\(target\)/.test(helper);
+})());
 check('no mock browser engine emits download requests', !/onDownloadRequest|BrowserDownloadRequest/.test(read('modules/maglev-engine/src/MaglevMockEngine.ts')));
 
 // ---- 4. mining list ----

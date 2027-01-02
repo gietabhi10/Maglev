@@ -7,12 +7,21 @@ import { defineCopy } from '../utils/i18n/defineCopy.ts';
  * The questions are listed in SENSITIVE_FLOWS in scripts/check-translation-batch.js.
  */
 export const decisionCopy = defineCopy('decision', {
+  assistantKey: { title: 'Remove assistant key?', body: 'This removes the saved key and disconnects the assistant.' },
+  subtitleKey: { title: 'Remove OpenSubtitles key?', body: 'This also signs you out and turns off OpenSubtitles. You can add the key again later.' },
+  indexer: { title: 'Remove indexer?', body: 'This removes the indexer and its saved API key.' },
   confirm: {
+    assistantKey: 'Remove key',
+    subtitleKey: 'Remove key',
+    indexer: 'Remove indexer',
     cookiesFile: 'Remove',
     debridAccount: 'Disconnect',
     password: 'Delete',
   },
   cancel: {
+    assistantKey: 'Cancel',
+    subtitleKey: 'Cancel',
+    indexer: 'Cancel',
     addAnyway: 'Cancel',
     assistantChange: 'Cancel',
     assistantChat: 'Cancel',

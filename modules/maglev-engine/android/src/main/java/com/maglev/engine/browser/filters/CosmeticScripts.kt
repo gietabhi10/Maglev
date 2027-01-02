@@ -126,6 +126,8 @@ object CosmeticScripts {
       return function (el) { return !!re && re.test(getComputedStyle(el, pseudo).getPropertyValue(prop)); };
     }
     function within(els, sel) {
+      // Anchor a single child selector to each matched element. Lists would need a scope per branch.
+      if (/^\s*>/.test(sel) && sel.indexOf(',') < 0) sel = ':scope ' + sel.trimStart();
       var out = [];
       for (var i = 0; i < els.length; i++) {
         try {
@@ -139,7 +141,10 @@ object CosmeticScripts {
       var els = null, ops = f.selector || [];
       for (var i = 0; i < ops.length; i++) {
         var t = ops[i].type, a = ops[i].arg;
-        if (t === 'css-selector') {
+        if (t === 'matches-path') {
+          if (!ops[i].test) ops[i].test = textTest(a);
+          if (!ops[i].test(location.pathname + location.search)) return [];
+        } else if (t === 'css-selector') {
           try {
             els = els === null ? Array.prototype.slice.call(document.querySelectorAll(a)) : within(els, a);
           } catch (e) { return []; }
@@ -161,10 +166,6 @@ object CosmeticScripts {
           if (!ops[i].test) ops[i].test = elementTest(t, a);
           els = els.filter(ops[i].test);
         } else if (t === 'min-text-length') els = els.filter(function (e) { return (e.textContent || '').length >= +a; });
-        else if (t === 'matches-path') {
-          if (!ops[i].test) ops[i].test = textTest(a);
-          if (!ops[i].test(location.pathname + location.search)) return [];
-        }
         else if (t === 'upward') {
           var n = /^\d+$/.test(a) ? +a : 0, up = [];
           for (var k = 0; k < els.length; k++) {

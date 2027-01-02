@@ -40,14 +40,21 @@ function checkRule(schedule) {
     assert.equal(removed, 0);
   };
   if (schedule) {
+    assert.equal(app.one('Sheet', { visible: true }).tight, true);
+    assert.ok(app.one('Sheet', { visible: true }).footer);
+    assert.equal(app.one('Sheet', { visible: true }).onBack(), false);
     app.one('Chip', { label: 'Sun' }).onPress();
     app.one('Banner', { title: 'Pick at least one day.' });
-    for (const back of [true, false]) {
-      app.one('TimeButton', { accessibilityLabel: 'From time 09:00' }).onPress();
-      app.one('Chip', { label: '10' }).onPress();
-      dismiss(back);
-      app.one('Banner', { title: 'Pick at least one day.' });
-    }
+    app.one('TimeButton', { accessibilityLabel: 'From time 09:00' }).onPress();
+    assert.ok(app.one('Sheet', { visible: true }).footer);
+    app.one('Chip', { label: '10' }).onPress();
+    dismiss(true);
+    app.one('Banner', { title: 'Pick at least one day.' });
+    app.one('TimeButton', { accessibilityLabel: 'From time 09:00' }).onPress();
+    app.one('Chip', { label: '10' }).onPress();
+    dismiss(false);
+    app.one('Banner', { title: 'Pick at least one day.' });
+    app.one('TimeButton', { accessibilityLabel: 'From time 09:00' });
     app.one('TimeButton', { accessibilityLabel: 'From time 09:00' }).onPress();
     app.one('Chip', { label: '10' }).onPress();
     app.one('Button', { label: 'Set 10:00' }).onPress();
@@ -61,6 +68,7 @@ function checkRule(schedule) {
   assert.equal(removed, 0);
   assert.equal(taps.pop(), 'warn');
   assert.equal(app.one('Sheet', { visible: true }).subtitle, undefined);
+  if (schedule) assert.ok(app.one('Sheet', { visible: true }).footer);
   assert.ok(app.one('Button', { variant: 'dangerFilled' }).guardKey);
   dismiss(true);
   ask();
@@ -79,6 +87,11 @@ function checkRule(schedule) {
   ask();
   app.one('Button', { variant: 'dangerFilled' }).onPress();
   assert.equal(removed, 1);
+  if (schedule) {
+    app.one('Sheet', { visible: true }).onBack();
+    app.one('Sheet', { visible: true }).onClose();
+    assert.equal(closed, 1);
+  }
   app.close();
 }
 
@@ -190,8 +203,8 @@ async function checkPlaylistChoice() {
     ui: { ...modules.ui, Toggle: 'Toggle', ListRow: 'ListRow' },
     'expo-router': { useRouter: () => ({}) },
     FloatingSheet: { afterSheetCloses: fn => fn() },
-    EngineContext: { useEngineActions: () => ({}) },
-    SiteStatusLine: {}, signIn: { signInStatusLabel: status => status }, signInSettings: { isSignInWarning: () => false },
+    EngineContext: { useEngineActions: () => ({ showNotice() {} }) },
+    SiteStatusLine: {}, signIn: { signInStatusLabel: status => status }, signInSettings: { isSignInWarning: () => false, SIGN_IN_SETTINGS_FAILED: 'Could not save' },
     copy: { signInCopy: { add: 'Add', playlistFirst: 'Sign in first', removeTitle: () => '',
       removeSignOutCaption: () => '', signInTo: () => '' } },
     'maglev-engine': { maglevEngine: bridge },
@@ -218,6 +231,9 @@ async function checkPlaylistChoice() {
   await edit.one('Toggle').onValueChange(false);
   assert.equal(edit.one('Toggle').value, false);
   assert.deepEqual(saved[1], ['second.example', false]);
+  bridge.signInPlaylistFirst = async () => ({ ok: false });
+  await edit.one('Toggle').onValueChange(true);
+  assert.equal(edit.one('Banner').title, 'Could not save', 'failed save is visible inside the sheet');
   edit.close();
 }
 

@@ -391,6 +391,9 @@ async function main() {
       /<SegmentedControl options=\{KINDS\} value=\{view.kind\}/.test(scr2));
     check('route params open a section or the Privacy sheet', /params\.section/.test(scr2) && /params\.sheet === 'privacy'/.test(scr2));
     check('Forget history calls the store through forgetHistory', /forgetHistory/.test(read('components/stats/PrivacySheets.tsx')));
+    const privacySheet = read('components/stats/PrivacySheets.tsx');
+    check('forgetting cannot be cancelled while busy', /onClose=\{busy \? \(\) => \{\} : onCloseForget\}/.test(privacySheet) && /label=\{C\.forget\.cancel\}[^>]*disabled=\{busy\}/.test(privacySheet));
+    check('forget result is announced after closing its sheet', /onCloseForget\(\);[\s\S]*?afterSheetCloses\(/.test(privacySheet));
     check('sections switch with no slide under Remove animations', /m\.disabled/.test(scr2) && /slide\.value/.test(scr2));
     check('Stats off keeps the bar and shows Turn on stats', /C\.off\.turnOn/.test(scr2));
     const ids = read('utils/settingsIndex.ts');

@@ -1,10 +1,12 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { settingsBCopy } from '../../constants/settingsBCopy.ts';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../../context/ThemeContext';
 import { ThemeColors, radius, spacing, type } from '../../constants/theme';
 import { PixelIcon } from '../PixelIcon';
-import { Banner, Button, Chip, Sheet, TextField, Toggle } from '../ui';
+import { decisionCopy } from '../../constants/decisionCopy';
+import { haptic } from '../../constants/haptics';
+import { Banner, Button, ButtonPair, Chip, Sheet, TextField, Toggle } from '../ui';
 import { CATEGORY_LABEL, ProviderInfo, formatSeconds, methodLine } from '../search/meta';
 import { Monogram } from './ProviderRow';
 import type { SearchPrefs } from '../../utils/prefs/search';
@@ -60,6 +62,10 @@ export function ProviderSheet({
   const custom = !!provider?.custom;
   const current = provider ? (custom ? provider.mirrors[0] ?? '' : prefs.mirrorOverride[provider.id] ?? '') : '';
   const [address, setAddress] = useState('');
+  const [confirming, setConfirming] = useState(false);
+  const removal = useRef<object | null>(null);
+  const removalTicket = removal.current;
+  useEffect(() => { removal.current = null; setConfirming(false); }, [id]);
 
   useEffect(() => {
     setAddress(stripScheme(current) || defaultAddr);
@@ -91,15 +97,27 @@ export function ProviderSheet({
   };
 
   const done = () => {
-    commitAddress();
+    if (!confirming) commitAddress();
+    removal.current = null;
+    setConfirming(false);
     onClose();
   };
 
   const modified = !custom && !!prefs.mirrorOverride[provider.id];
 
   return (
-    <Sheet visible onClose={done} title={provider.name} subtitle={methodLine(provider.method)} scroll={false}>
+    <Sheet visible onClose={done} onBack={() => { if (!confirming) return false; removal.current = null; setConfirming(false); return true; }} title={confirming ? decisionCopy.indexer.title : provider.name} subtitle={confirming ? undefined : methodLine(provider.method)} scroll={false}>
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
+        {confirming ? (
+          <View style={styles.group}>
+            <Text style={styles.label}>{provider.name}</Text>
+            <Text style={styles.hint}>{decisionCopy.indexer.body}</Text>
+            <ButtonPair>
+              <Button label={decisionCopy.confirm.indexer} variant="dangerFilled" guardKey={id} fullWidth onPress={() => { if (!removalTicket || removal.current !== removalTicket) return; removal.current = null; setConfirming(false); onRemove?.(); }} />
+              <Button label={decisionCopy.cancel.indexer} variant="secondary" fullWidth onPress={() => { removal.current = null; setConfirming(false); }} />
+            </ButtonPair>
+          </View>
+        ) : <>
         {provider.unsafeReason ? <Banner tone="warning" title={banners.sources.unsafe.title} body={provider.unsafeReason} /> : null}
 
         <View style={styles.headRow}>
@@ -146,7 +164,7 @@ export function ProviderSheet({
         </View>
 
         {/* Up here in the page, well away from Done. */}
-        {onRemove ? <Button label={settingsBCopy.provider.removeIndexer} variant="danger" onPress={onRemove} /> : null}
+        {onRemove ? <Button label={settingsBCopy.provider.removeIndexer} variant="danger" onPress={() => { haptic('warn'); removal.current = {}; setConfirming(true); }} /> : null}
 
         {cats.length > 1 ? (
           <View style={styles.group}>
@@ -173,6 +191,7 @@ export function ProviderSheet({
         ) : null}
 
         <Button label={settingsBCopy.actions.done} onPress={done} fullWidth />
+        </>}
       </ScrollView>
     </Sheet>
   );
