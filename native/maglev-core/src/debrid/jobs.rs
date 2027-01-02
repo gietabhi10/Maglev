@@ -1457,22 +1457,15 @@ impl DebridJobs {
     /// small service calls, except the call for a fresh link a held file could not use. The services run side by side, so one that hangs does not hold up the others.
     pub async fn tick(&self, now_ms: i64) {
         let _ = self.first_tick_ms.compare_exchange(0, now_ms, Ordering::SeqCst, Ordering::SeqCst);
-        let [t, a, r, o, p]: [Vec<String>; 5] = {
+        let lanes = {
             let inner = self.inner.lock();
-            let mut by: [Vec<String>; 5] = Default::default();
-            for j in inner.jobs.values() {
-                let slot = Service::ALL.iter().position(|s| *s == j.service).unwrap_or(0);
-                by[slot].push(j.id.clone());
+            let mut by_service: HashMap<Service, Vec<String>> = HashMap::new();
+            for job in inner.jobs.values() {
+                by_service.entry(job.service).or_default().push(job.id.clone());
             }
-            by
+            by_service
         };
-        tokio::join!(
-            self.advance_all(t, now_ms),
-            self.advance_all(a, now_ms),
-            self.advance_all(r, now_ms),
-            self.advance_all(o, now_ms),
-            self.advance_all(p, now_ms)
-        );
+        futures::future::join_all(lanes.into_values().map(|ids| self.advance_all(ids, now_ms))).await;
         self.prune(now_ms / 1000);
     }
 
@@ -5066,18 +5059,18 @@ mod tests {
         let id = r.jobs.add(MAGNET, svc, AddOptions::default(), 100).unwrap();
         r.net.on("debridlink.list", DL_EMPTY);
         r.net.on("debridlink.add", DL_ADDED);
-        r.jobs.advance(&id, 1_000_000).await;
-        r.jobs.advance(&id, 1_100_000).await;
+        r.jobs.tick(1_000_000).await;
+        r.jobs.tick(1_100_000).await;
         let waiting = only_job(&r);
         assert_eq!((waiting.phase, waiting.cached), (Phase::Ask, super::super::machine::Seen::Unknown));
         assert_eq!(r.net.count("debridlink.add"), 0);
         r.jobs.approve(&id).unwrap();
-        r.jobs.advance(&id, 1_200_000).await;
+        r.jobs.tick(1_200_000).await;
         let copy = only_job(&r);
         assert_eq!(copy.phase, Phase::Cloud);
         assert!(!copy.added_by_maglev);
         r.jobs.cancel(&id).unwrap();
-        r.jobs.advance(&id, 1_300_000).await;
+        r.jobs.tick(1_300_000).await;
         let stopped = only_job(&r);
         assert_eq!(stopped.phase, Phase::Cancelled);
         assert!(stopped.still_on_service);
