@@ -930,7 +930,21 @@
     "menu": {
       "tools": "ページツール",
       "site": "サイトの操作",
-      "library": "ライブラリ"
+      "library": "ブックマーク、履歴、パスワード",
+      "newPrivateTab": "新しいプライベートタブ",
+      "leavePrivate": "プライベートブラウジングを終了",
+      "siteProtections": "サイトの保護"
+    },
+    "linkChoice": {
+      "title": "リンクを開く",
+      "currentTab": "このタブで開く",
+      "newTab": "新しいタブで開く",
+      "privateTab": "プライベートタブで開く",
+      "group": "グループで開く",
+      "groupTitle": "グループを選択",
+      "noGroups": "タブグループはまだありません。",
+      "done": "完了",
+      "privateBody": "通常のタブは一時的に保管されます。切り替え後、このリンクは新しいプライベートタブで開きます。"
     },
     "mediaMenuTitle": {
       "video": "動画",
@@ -1138,6 +1152,12 @@
         "httpsFirstSubtitle": "サイトの安全な版を先に開き、失敗したらhttpで開きます。"
       },
       "general": {
+        "linkBehaviour": "リンクの開き方",
+        "linkBehaviourCaption": "通常のタブで対応するリンクに適用されます。一部のリンクやログインページは現在のタブで開きます。",
+        "linkBehaviourUnavailable": "この端末ではリンクの開き方を変更できません。設定は対応端末用に保存されます。",
+        "linkCurrent": "現在のタブで開く",
+        "linkNew": "新しいタブで開く",
+        "linkAsk": "毎回確認する",
         "toolbarPosition": "アドレスバーの位置",
         "toolbarShortcut": "ツールバーのショートカット",
         "toolbarTop": "上",

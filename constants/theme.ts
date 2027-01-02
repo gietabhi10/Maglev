@@ -48,6 +48,8 @@ export interface ThemeColors {
   accent: string;
   onAccent: string;
   accentText: string;
+  /** Fixed violet for private browsing, independent of the selected accent. */
+  privateAccent: string;
   download: string;
   upload: string;
   paused: string;
@@ -271,6 +273,7 @@ export function buildColors(mode: ThemeMode, accent: AccentName, pureBlack = fal
     accent: accentFill,
     onAccent: dark ? '#05070A' : '#FFFFFF',
     accentText: dark ? a.bright : a.deepText,
+    privateAccent: dark ? accents.violet.bright : accents.violet.deepText,
     // Cyan accent would make "downloading" indistinguishable from active/primary state.
     download: accent === 'cyan' ? (dark ? '#5AA9FF' : '#1F5FBF') : p.download,
     upload: p.upload,

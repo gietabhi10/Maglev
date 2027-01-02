@@ -218,6 +218,7 @@ const titles = {
   "search-lists": settingsBCopy.searchProviders.sourceLists,
   "search-web": settingsBCopy.searchProviders.webSources,
   "search-options": settingsBCopy.searchProviders.searchOptions,
+  "browser-link-behaviour": browserSettingsCopy.general.linkBehaviour,
   "browser-toolbar-position": browserSettingsCopy.general.toolbarPosition,
   "browser-toolbar-shortcut": browserSettingsCopy.general.toolbarShortcut,
   "video-sites-playlist-first": signInCopy.playlistFirst,
@@ -488,6 +489,7 @@ const sectionTitles: Readonly<Record<string, string>> = {
   "search-category": settingsBCopy.searchProviders.mediaKinds,
   "search-name-lines": settingsBCopy.searchProviders.results,
   "search-jackett": settingsBCopy.searchProviders.manageSources,
+  "browser-link-behaviour": browserTabs.groups.settingsSection,
   "browser-toolbar-position": browserSettingsCopy.headers.toolbar,
   "browser-toolbar-shortcut": browserSettingsCopy.headers.toolbar,
   "speed-download-limit": settingsBCopy.speed.limitsSection,
@@ -1565,6 +1567,7 @@ const ALL_SETTINGS: SettingEntry[] = [
     ["allow", "whitelist", "ads", "exception", "blocking off", "sites allowed to show ads", "turn off blocking"],
     "Ads",
   ),
+  e("browser-link-behaviour", "Link behaviour", "browser-general", "Browser · General", ["links", "tap", "current tab", "new tab", "ask"], "Tabs"),
   e("browser-toolbar-position", "Address bar position", "browser-general", "Browser · General", ["toolbar", "top", "bottom"], "Toolbar"),
   e("browser-toolbar-shortcut", "Toolbar shortcut", "browser-general", "Browser · General", ["pin", "back", "forward", "home", "new tab", "found"], "Toolbar"),
   e(

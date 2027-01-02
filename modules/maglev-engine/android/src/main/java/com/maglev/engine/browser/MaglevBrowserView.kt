@@ -207,6 +207,7 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
     private val onRefused by EventDispatcher<Map<String, Any?>>()
     private val onCrashed by EventDispatcher<Map<String, Any?>>()
     private val onPageNote by EventDispatcher<Map<String, Any?>>()
+    private val onLinkTap by EventDispatcher<Map<String, Any?>>()
     private val onNewWindow by EventDispatcher<Map<String, Any?>>()
     private val onPopupRequest by EventDispatcher<Map<String, Any?>>()
     private val onPopupBlocked by EventDispatcher<Map<String, Any?>>()
@@ -503,6 +504,19 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
     // Retain issued slots until the document changes. Replacing iframes cannot replenish this budget.
     private val inspections = mutableSetOf<JavaScriptReplyProxy>()
     private var historyChanged = false
+    private data class LinkTapProof(val url: String, val document: String, val at: Long)
+
+    private var linkBehaviour = "current"
+    private var linkTapProof: LinkTapProof? = null
+
+    internal fun configureLinkBehaviour(value: String?) {
+        val next = if (value == "new" || value == "ask") value else "current"
+        if (linkBehaviour == next) return
+        linkBehaviour = next
+        linkTapProof = null
+        syncLinkTaps()
+    }
+
     internal var mediaInspection = false
         set(value) {
             if (field == value) return
@@ -744,8 +758,11 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
 
     /** The tab id, read before the first load to find a saved page state (TabStates). */
     fun setTabId(value: String) {
-        if (tabId != value) cancelHttpAuth()
-        if (tabId != value) thumbnail.cancel()
+        if (tabId != value) {
+            cancelHttpAuth()
+            thumbnail.cancel()
+            linkTapProof = null
+        }
         tabId = value
     }
 
@@ -990,6 +1007,7 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
         // Drop what a private page counted before the flag flips, so nothing from it can reach the log afterwards.
         if (privateMode) clearBlockedTally()
         privateMode = value
+        linkTapProof = null
         // What you asked for in one kind of tab never holds in the other.
         val exemptionEnded = exemptSite != null
         pageState = pageState.privateChanged(value)
@@ -1302,6 +1320,7 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
     fun setActive(value: Boolean) {
         if (value == active) return
         // Going to another app keeps a sign-in prompt: people leave to copy the password from their password manager.
+        linkTapProof = null
         active = value
         if (!value && AppUpdater.inForeground) cancelHttpAuth()
         archiveHandoff.clear()
@@ -2287,6 +2306,7 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
         declarations.clear()
         playing.clear()
         playingRows = emptySet()
+        linkTapProof = null
         documentId = java.util.UUID.randomUUID().toString()
         val n = java.util.UUID.randomUUID().toString().replace("-", "")
         nonce = n
@@ -2652,9 +2672,27 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
         }
     }
 
+    private fun mayRouteLinkTap(): Boolean =
+        !legacySniff && linkBehaviour != "current" && active && !fromPrivate() &&
+            privateSession == null && documentSession == null && !siteCookies.open &&
+            pageCommitted && tabId.isNotEmpty() && docUrl?.let(::isWebUrl) == true &&
+            canScan(webView) && !documentAhead()
+
+    private fun syncLinkTaps(reply: JavaScriptReplyProxy) {
+        if (legacySniff || sniffers[reply] != true) return
+        val state = if (mayRouteLinkTap()) "on" else "off"
+        runCatching { reply.postMessage("link-taps:$state:$documentId") }
+    }
+
+    private fun syncLinkTaps() {
+        if (destroyed || legacySniff) return
+        for ((reply, main) in sniffers) if (main) syncLinkTaps(reply)
+    }
+
     /** Visibility pauses inspections immediately, even if WebView playback pauses after the first load. */
     private fun syncInspections() {
         if (destroyed) return
+        if (linkBehaviour != "current") syncLinkTaps()
         if (legacySniff) for ((reply, main) in sniffers) {
             if (!main) syncDeclarations(reply)
         }
@@ -2730,6 +2768,16 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
             val visit = data.substringAfterLast(':')
             if (visit.isNotEmpty() && visit.all { it in '0'..'9' } && data == "confirm:$documentId:$visit") {
                 runCatching { reply.postMessage(data) }
+                if (linkBehaviour != "current") syncLinkTaps(reply)
+            }
+            return
+        }
+        if (data?.startsWith("link-tap:") == true) {
+            val prefix = "link-tap:$documentId:"
+            if (isMainFrame && sniffers[reply] == true && mayRouteLinkTap() && data.startsWith(prefix) &&
+                data.length <= prefix.length + 2048) {
+                val url = data.removePrefix(prefix)
+                if (isWebUrl(url)) linkTapProof = LinkTapProof(url, documentId, SystemClock.uptimeMillis())
             }
             return
         }
@@ -3132,6 +3180,7 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
             entryTapUses = 0
             dlTapUses = 0
             tapAt = 0L
+            linkTapProof = null
         } else if (action == android.view.MotionEvent.ACTION_UP) {
             tapAt = SystemClock.uptimeMillis()
             vouchEpoch = docEpoch // the tap vouches for this document
@@ -3143,6 +3192,7 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
     private fun noteKey(keyCode: Int) {
         keyAt = SystemClock.uptimeMillis()
         if (ActivationLatch.isActivationKey(keyCode)) {
+            linkTapProof = null
             activation.arm() // counts as user activation for Back history
             vouchEpoch = docEpoch // the tap vouches for this document
             tapUses = 0 // a new key press is a new input for the 1 s gesture rule for main-frame jumps
@@ -3160,6 +3210,16 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
     private fun tapAge(): Long? = if (tapAt == 0L) null else SystemClock.uptimeMillis() - tapAt
 
     private fun recentTap(): Boolean = tapAge()?.let { it in 0..PopupRules.TAP_MS } == true
+
+    /** A DOM hint never changes where a gestureless, redirected, or different request goes. */
+    private fun takeLinkTap(request: WebResourceRequest, url: String): Boolean {
+        val proof = linkTapProof ?: return false
+        linkTapProof = null
+        return proof.document == documentId && proof.url == url &&
+            SystemClock.uptimeMillis() - proof.at in 0..1000L &&
+            request.isForMainFrame && !request.isRedirect && request.method == "GET" && request.hasGesture() &&
+            mayRouteLinkTap() && FoundClassifier.classifyPage(url) == null && ArchiveHandoff.fileName(url) == null
+    }
 
     /** Writes the history entry WebView just made, with whether the user made it. */
     private fun recordHistory(url: String) {
@@ -3769,6 +3829,10 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
                 // Sub-frames: only web pages load; anything else is refused, but never reported as a refusal of the page.
                 return scheme != "http" && scheme != "https" && uri.toString() != "about:blank"
             }
+            val linkTap = takeLinkTap(request, uri.toString())
+            val previousMainRequest = mainRequestUrl
+            val previousUserNav = pendingUserNav
+            val previousVouchCarry = vouchCarry
             if (!request.isRedirect || !httpAuth.carry(uri.toString())) cancelHttpAuth(jump = !request.isRedirect)
             archiveHandoff.clear()
             redirectInFlight = request.isRedirect
@@ -3841,6 +3905,14 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
                     else -> emitBlocked(uri.toString(), "redirect")
                 }
                 redirectInFlight = false
+                return true
+            }
+            if (linkTap && !allowedOnce) {
+                // The page stays in this view until the user chooses it. No new request was started here.
+                mainRequestUrl = previousMainRequest
+                pendingUserNav = previousUserNav
+                vouchCarry = previousVouchCarry
+                onLinkTap(mapOf("url" to uri.toString(), "tabId" to tabId, "documentId" to documentId))
                 return true
             }
             // Like Chrome's HTTPS-Upgrades: a redirect hop stays inside the pending try; any other new navigation replaces it.

@@ -25,7 +25,11 @@ export const DEFAULT_BLOCKLIST_URL = STEVENBLACK_URL;
 export type ToolbarShortcut = 'back' | 'forward' | 'home' | 'newTab' | 'found';
 export const TOOLBAR_SHORTCUTS: readonly ToolbarShortcut[] = ['back', 'forward', 'home', 'newTab', 'found'];
 
+export type LinkBehaviour = 'current' | 'new' | 'ask';
+
 export interface BrowserPrefs {
+  /** What tapping a link does. Long-press options are unaffected. */
+  linkBehaviour: LinkBehaviour;
   toolbarPosition: 'top' | 'bottom';
   toolbarShortcut: ToolbarShortcut;
   adBlock: boolean;
@@ -203,6 +207,7 @@ const KEY = 'maglev.browser.prefs.v1';
 
 export function defaultBrowserPrefs(): BrowserPrefs {
   return {
+    linkBehaviour: 'current',
     toolbarPosition: 'top',
     toolbarShortcut: 'newTab',
     adBlock: true,
@@ -306,6 +311,7 @@ export function normalizeBrowserPrefs(raw: unknown): BrowserPrefs {
   // Saved by 1.3 or older: a plain preset id with no list. That value stays valid as it is.
   const customEngines = normalizeCustomEngines(o.customEngines);
   return {
+    linkBehaviour: o.linkBehaviour === 'new' || o.linkBehaviour === 'ask' ? o.linkBehaviour : 'current',
     toolbarPosition: o.toolbarPosition === 'bottom' ? 'bottom' : 'top',
     toolbarShortcut: TOOLBAR_SHORTCUTS.includes(o.toolbarShortcut as ToolbarShortcut) ? o.toolbarShortcut as ToolbarShortcut : 'newTab',
     adBlock: o.adBlock !== false,

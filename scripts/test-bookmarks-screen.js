@@ -83,13 +83,16 @@ const bm = browser.indexOf("router.push('/browser-bookmarks')");
 const hist = browser.indexOf("router.push('/browser-history')");
 check('page menu pushes /browser-bookmarks', bm > 0);
 check('Bookmarks row comes before the History row', bm > 0 && hist > bm);
-check('Bookmarks row uses the bookmark icon and menuRow copy', /icon="bookmark"\s+title=\{bookmarkCopy\.menuRow\}/.test(browser));
+check('Bookmarks row uses the bookmark icon and menuRow copy', /icon="bookmark"[^>]*title=\{bookmarkCopy\.menuRow\}/.test(browser));
 check('Library and Bookmarks remain reachable on a blank tab', (() => {
-  const root = browser.slice(browser.indexOf("{menuSection === 'root' ? (<>"), browser.indexOf("{menuSection === 'tools' && hasPage"));
-  const library = browser.slice(browser.indexOf("{menuSection === 'library' ? (<>"), browser.indexOf('</Sheet>', browser.indexOf("{menuSection === 'library' ? (<>")));
-  return browserCopy.menu.library === 'Library' && /<ListRow icon="bookmark" title=\{bc\.menu\.library\} onPress=\{\(\) => setMenuSection\('library'\)\} \/>/.test(root) &&
+  const root = browser.slice(browser.indexOf('<Sheet visible={menuOpen}'), browser.indexOf('</Sheet>', browser.indexOf('<Sheet visible={menuOpen}')));
+  const libraryStart = browser.lastIndexOf('<Sheet', browser.indexOf('visible={libraryOpen}'));
+  const library = browser.slice(libraryStart, browser.indexOf('</Sheet>', libraryStart));
+  return browserCopy.menu.library === 'Bookmarks, history & passwords' && /<ListRow icon="bookmark" title=\{bc\.menu\.library\}/.test(root) &&
+    /setMenuOpen\(false\);[\s\S]*?setLibraryOpen\(true\)/.test(root) &&
+    /visible=\{libraryOpen\}/.test(library) &&
     /title=\{bookmarkCopy\.menuRow\}[\s\S]*?router\.push\('\/browser-bookmarks'\)/.test(library) &&
-    !/menuSection === 'library' && hasPage/.test(browser);
+    !/libraryOpen && hasPage/.test(browser);
 })());
 
 // 4. Start page.

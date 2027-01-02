@@ -4,7 +4,7 @@ import { StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useTheme } from '../../context/ThemeContext';
 import { ThemeColors, radius, spacing, type } from '../../constants/theme';
 import { perTheme } from '../../constants/perTheme';
-import { PixelIcon, PixelIconName } from '../PixelIcon';
+import { PixelIcon, PixelIconName, PixelIconSize } from '../PixelIcon';
 import { PressableScale } from './PressableScale';
 import { ExperimentalTag } from './ExperimentalTag';
 import { FocusAnchor, rowKey } from '../settings/settingsFocus';
@@ -21,8 +21,9 @@ export interface ListRowProps {
   /** 'danger' paints the subtitle in the danger colour (an error the row can't fix itself). */
   subtitleTone?: 'danger';
   icon?: PixelIconName;
-  /** 'accent' paints the icon in the accent colour, for the one row that should stand out. */
-  iconTone?: 'accent';
+  /** Use the accent colour for a highlighted row or the primary text colour for a stronger neutral icon. */
+  iconTone?: 'accent' | 'strong';
+  iconSize?: PixelIconSize;
   /** Muted trailing text; shown with a chevron when the row is pressable. */
   value?: string;
   /** Trailing control (e.g. Toggle). Replaces value and chevron. */
@@ -57,6 +58,7 @@ function ListRowBody({
   subtitleTone,
   icon,
   iconTone,
+  iconSize = 16,
   value,
   accessory,
   onPress,
@@ -99,7 +101,7 @@ function ListRowBody({
     <>
       {icon ? (
         <View style={styles.tile}>
-          <PixelIcon name={icon} size={16} color={destructive ? colors.danger : iconTone === 'accent' ? colors.accentText : colors.textMuted} />
+          <PixelIcon name={icon} size={iconSize} color={destructive ? colors.danger : iconTone === 'accent' ? colors.accentText : iconTone === 'strong' ? colors.text : colors.textMuted} />
         </View>
       ) : null}
       <View style={styles.text}>

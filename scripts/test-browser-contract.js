@@ -33,6 +33,75 @@ const mod = stripKotlinComments(read(`${ENGINE}/android/src/main/java/com/maglev
 const ts = read(`${ENGINE}/src/MaglevBrowser.tsx`);
 const scan = read(`${BROWSER}/PageScan.kt`);
 
+check('isolated link tap proof accepts only a deliberate same-tab web anchor click', () => {
+  const from = scan.indexOf("    var linkOwner = '';");
+  const to = scan.indexOf('    h.onmessage = function(event){', from);
+  assert(from >= 0 && to > from, 'the actual injected click observer is present');
+  const observer = scan.slice(from, to);
+  class Anchor {
+    constructor(href, options = {}) {
+      this.href = href;
+      this.protocol = href.startsWith('https:') ? 'https:' : href.startsWith('http:') ? 'http:' : href.split(':')[0] + ':';
+      this.username = options.username ?? '';
+      this.password = options.password ?? '';
+      this.attrs = options.attrs ?? {};
+      this.relList = { contains: (name) => (this.attrs.rel ?? '').split(' ').includes(name) };
+    }
+    hasAttribute(name) { return Object.hasOwn(this.attrs, name) || name === 'href'; }
+    getAttribute(name) { return this.attrs[name] ?? null; }
+  }
+  const messages = [];
+  const listeners = {};
+  const window = { location: { href: 'https://source.test/page' }, addEventListener: (name, listener) => { listeners[name] = listener; } };
+  window.top = window;
+  const document = { querySelector: () => null };
+  const ctx = vm.createContext({ window, document, HTMLAnchorElement: Anchor, owner: 'document-1', detached: false,
+    holding: false, h: {}, post: (message) => messages.push(message) });
+  vm.runInContext(observer.replaceAll('$obj', 'isolated').replaceAll('$PAGE_OBJECT', 'page'), ctx);
+  assert.equal(typeof listeners.click, 'function');
+  const anchor = new Anchor('https://destination.test/item');
+  const tap = (node = anchor, extra = {}) => listeners.click({ isTrusted: true, defaultPrevented: false,
+    button: 0, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false,
+    composedPath: () => [node], ...extra });
+  tap();
+  assert.equal(messages.length, 0, 'link taps are off until the current document receives a grant');
+  vm.runInContext("linkOwner = owner", ctx);
+  tap();
+  assert.deepStrictEqual(messages, [`link-tap:document-1:${anchor.href}`]);
+  for (const event of [{ isTrusted: false }, { defaultPrevented: true }, { button: 1 },
+    { ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { altKey: true }]) tap(anchor, event);
+  for (const attrs of [{ download: '' }, { ping: 'https://track.test' }, { referrerpolicy: 'no-referrer' },
+    { rel: 'noreferrer' }, { target: '_blank' }]) tap(new Anchor(anchor.href, { attrs }));
+  tap(new Anchor('mailto:someone@test.invalid'));
+  tap(new Anchor('https://source.test/page#section'));
+  tap({ tagName: 'BUTTON' });
+  assert.equal(messages.length, 1, 'other gestures, special links and same-document jumps do not make a proof');
+  document.querySelector = () => ({ getAttribute: () => '_blank' });
+  tap(anchor);
+  assert.equal(messages.length, 1, 'a base target also prevents capture');
+  document.querySelector = () => null;
+  vm.runInContext("owner = 'document-2'", ctx);
+  tap(anchor);
+  assert.equal(messages.length, 1, 'a stale document grant does not carry to the next page');
+});
+
+check('native link proof is one-shot and cannot divert redirects, forms, scripts, downloads, private or sign-in pages', () => {
+  const guard = view.slice(view.indexOf('private fun takeLinkTap('), view.indexOf('private fun recordHistory(', view.indexOf('private fun takeLinkTap(')));
+  assert.match(guard, /val proof = linkTapProof \?: return false\s+linkTapProof = null/);
+  for (const condition of ['proof.document == documentId', 'proof.url == url',
+    'request.isForMainFrame', '!request.isRedirect', 'request.method == "GET"', 'request.hasGesture()',
+    'mayRouteLinkTap()', 'FoundClassifier.classifyPage(url) == null', 'ArchiveHandoff.fileName(url) == null']) {
+    assert(guard.includes(condition), `${condition} must gate the diverted tap`);
+  }
+  assert(/SystemClock\.uptimeMillis\(\) - proof\.at in 0\.\.1000L/.test(guard), 'proof expires promptly');
+  const eligible = view.slice(view.indexOf('private fun mayRouteLinkTap()'), view.indexOf('private fun syncLinkTaps(', view.indexOf('private fun mayRouteLinkTap()')));
+  for (const condition of ['!legacySniff', 'linkBehaviour != "current"', 'active', '!fromPrivate()',
+    'privateSession == null', 'documentSession == null', '!siteCookies.open', 'pageCommitted', '!documentAhead()']) {
+    assert(eligible.includes(condition), `${condition} must gate link routing`);
+  }
+  assert(/if \(linkTap && !allowedOnce\) \{[\s\S]*?onLinkTap\(mapOf\("url" to uri\.toString\(\), "tabId" to tabId, "documentId" to documentId\)\)[\s\S]*?return true/.test(view));
+});
+
 // The events, commands, props and module functions the browser view exposes.
 const EVENTS = ['onPage', 'onFound', 'onBlockedCount', 'onDownloadRequest', 'onMagnet', 'onRefused', 'onCrashed', 'onBlockedPage'];
 const COMMANDS = ['goBack', 'goForward', 'reload', 'stop', 'loadUrl', 'scan', 'clearData', 'setVisitExempt', 'openAnyway', 'savePage'];

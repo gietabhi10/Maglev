@@ -930,7 +930,21 @@
     "menu": {
       "tools": "页面工具",
       "site": "网站控制",
-      "library": "资料库"
+      "library": "书签、历史记录和密码",
+      "newPrivateTab": "新建无痕标签页",
+      "leavePrivate": "退出无痕浏览",
+      "siteProtections": "网站保护"
+    },
+    "linkChoice": {
+      "title": "打开链接",
+      "currentTab": "在此标签页打开",
+      "newTab": "在新标签页打开",
+      "privateTab": "在无痕标签页打开",
+      "group": "在分组中打开",
+      "groupTitle": "选择分组",
+      "noGroups": "还没有标签页分组。",
+      "done": "完成",
+      "privateBody": "常规标签页会暂时保留。切换后，此链接会在新的无痕标签页中打开。"
     },
     "mediaMenuTitle": {
       "video": "视频",
@@ -1138,6 +1152,12 @@
         "httpsFirstSubtitle": "优先打开网站的安全版本；如果失败，则改用 http。"
       },
       "general": {
+        "linkBehaviour": "链接打开方式",
+        "linkBehaviourCaption": "适用于常规标签页中支持的链接。部分链接和登录页面仍会在当前标签页打开。",
+        "linkBehaviourUnavailable": "此设备无法更改链接打开方式。你的选择会保存，以便在支持的设备上使用。",
+        "linkCurrent": "在当前标签页打开",
+        "linkNew": "在新标签页打开",
+        "linkAsk": "每次询问",
         "toolbarPosition": "地址栏位置",
         "toolbarShortcut": "工具栏快捷方式",
         "toolbarTop": "顶部",

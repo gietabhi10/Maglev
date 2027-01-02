@@ -930,7 +930,21 @@
     "menu": {
       "tools": "網頁工具",
       "site": "網站控制項",
-      "library": "資料庫"
+      "library": "書籤、瀏覽記錄和密碼",
+      "newPrivateTab": "新增無痕分頁",
+      "leavePrivate": "離開無痕瀏覽",
+      "siteProtections": "網站保護"
+    },
+    "linkChoice": {
+      "title": "開啟連結",
+      "currentTab": "在此分頁開啟",
+      "newTab": "在新分頁開啟",
+      "privateTab": "在無痕分頁開啟",
+      "group": "在群組中開啟",
+      "groupTitle": "選擇群組",
+      "noGroups": "尚無分頁群組。",
+      "done": "完成",
+      "privateBody": "一般分頁會暫時保留。切換後，這個連結會在新的無痕分頁中開啟。"
     },
     "mediaMenuTitle": {
       "video": "影片",
@@ -1138,6 +1152,12 @@
         "httpsFirstSubtitle": "優先開啟網站的安全版本，若失敗則改用 http。"
       },
       "general": {
+        "linkBehaviour": "連結開啟方式",
+        "linkBehaviourCaption": "適用於一般分頁中支援的連結。部分連結和登入頁面仍會在目前分頁開啟。",
+        "linkBehaviourUnavailable": "這部裝置無法變更連結開啟方式。你的選擇會保留，以便在支援的裝置上使用。",
+        "linkCurrent": "在目前分頁開啟",
+        "linkNew": "在新分頁開啟",
+        "linkAsk": "每次詢問",
         "toolbarPosition": "網址列位置",
         "toolbarShortcut": "工具列捷徑",
         "toolbarTop": "上方",

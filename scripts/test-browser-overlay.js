@@ -20,6 +20,41 @@ const HEX = /#[0-9a-fA-F]{3,8}\b/;
 
 const scr = read('app/browser.tsx');
 console.log('overlay');
+const rootMenu = scr.slice(scr.indexOf('<Sheet visible={menuOpen}'), scr.indexOf('</Sheet>', scr.indexOf('<Sheet visible={menuOpen}')));
+const strip = rootMenu.slice(rootMenu.indexOf('<IconActionRow'), rootMenu.indexOf('/>') + 2);
+check('browser root has the five approved strip actions in order',
+  ['bookmark', 'reload', 'share', 'site', 'files'].every((key, index, all) =>
+    strip.includes(`key: '${key}'`) && (index === 0 || strip.indexOf(`key: '${all[index - 1]}'`) < strip.indexOf(`key: '${key}'`))) &&
+  !strip.includes("key: 'ads'"));
+check('browser root keeps site and saved/library controls separate and routes settings',
+  /setSiteOpen\(true\)/.test(rootMenu) && /setLibraryOpen\(true\)/.test(rootMenu) &&
+  /router\.push\('\/settings\/browser'\)/.test(scr));
+check('browser root has no Home or History navigation rows',
+  !/<ListRow[^>]*title=\{bc\.toolbar\.home\}/.test(rootMenu) &&
+  !/<ListRow[^>]*title=\{historyCopy\.menuRow\}/.test(rootMenu));
+check('only parented sheets show a leading Back button',
+  !/onLeadingBack=/.test(rootMenu) &&
+  /onLeadingBack=\{backFromLibrary\}/.test(scr) &&
+  /onBack=\{siteMenuOrigin\.current \? \(\) => closeSiteSettings\(true, true\) : undefined\}/.test(scr) &&
+  /onLeadingBack=\{onBack\}/.test(read('components/browser/SiteSettingsSheet.tsx')) &&
+  /<IconButton icon="back" onPress=\{onLeadingBack\}/.test(read('components/ui/Sheet.tsx')));
+check('saved bookmark fills and lights its icon, while a loading page offers Stop',
+  /icon: savedHere \? 'bookmark-filled' : 'bookmark'/.test(strip) &&
+  /active: !!savedHere/.test(strip) && /icon: loading \? 'stop' : 'retry'/.test(strip) &&
+  /label: loading \? pageMenuCopy\.stop : pageMenuCopy\.reload/.test(strip));
+check('Found shows its count and marks new finds, while Site protections shows its active state',
+  /badge: foundCount > 0 \? \(foundCount > 99 \? '99\+' : String\(foundCount\)\) : undefined/.test(strip) &&
+  /accessibilityLabel: pageMenuCopy\.files\(foundCount\)/.test(strip) && /active: foundUnseen/.test(strip) &&
+  /key: 'site',[\s\S]*?active: prefs\.adBlock && blockingHere\.on/.test(strip) &&
+  /label: pageMenuCopy\.siteSettings/.test(strip));
+check('Found badge is a readable round square and private menu rows stay neutral',
+  /badge: \{ minWidth: 20, minHeight: 20, [^\n]*borderRadius: radius\.sm/.test(read('components/ui/IconActionRow.tsx')) &&
+  /<ListRow icon="private-mask" iconSize=\{24\} title=\{bc\.menu\.newPrivateTab\}/.test(rootMenu) &&
+  /<ListRow icon="private-mask" iconSize=\{24\} title=\{copy\.privateTab\}/.test(read('components/browser/LinkChoiceSheet.tsx')));
+check('private browsing uses the mask and dedicated violet token',
+  /name="private-mask"/.test(scr) && /colors\.privateAccent/.test(scr) &&
+  /"private-mask": "[^"]+"/.test(read('components/icons.generated.ts')) &&
+  /"bookmark-filled": "[^"]+"/.test(read('components/icons.generated.ts')));
 check('no full-width footer bar is left', !/styles\.footer\b/.test(scr) && !/\n    footer: \{/.test(scr));
 const overlay = styleBlock(scr, 'overlay');
 check('the overlay fills the page area the Found button moves in', /overlay: \{ \.\.\.StyleSheet\.absoluteFill \}/.test(scr));
@@ -106,10 +141,10 @@ check('the sign and its colour come from one table', /<PixelIcon name=\{FOUND_SI
 check('the setting row exists in Found files', /prefs\.showFilesButton/.test(read('app/settings/browser-more.tsx')));
 const menuStart = scr.indexOf('<IconActionRow');
 const menuRow = scr.slice(menuStart, scr.indexOf('/>', scr.indexOf(']}', menuStart)));
-check('menu icon row: Bookmark, Reload, Share, Block ads, Found in that order; no Back or Forward', ['bookmark', 'reload', 'share', 'ads', 'files'].every((k, n, a) => menuRow.includes(`key: '${k}'`) && (n === 0 || menuRow.indexOf(`key: '${a[n - 1]}'`) < menuRow.indexOf(`key: '${k}'`))) && !/key: 'back'|key: 'forward'/.test(menuRow));
-const cookieRow = /<ListRow\s+icon="browser"\s+title=\{pageMenuCopy\.siteCookies\}[\s\S]*?\/>\s*\) : null\}/.exec(scr)?.[0] ?? '';
+check('menu icon row: Bookmark, Reload, Share, Site settings, Found in that order; no navigation tiles', ['bookmark', 'reload', 'share', 'site', 'files'].every((k, n, a) => menuRow.includes(`key: '${k}'`) && (n === 0 || menuRow.indexOf(`key: '${a[n - 1]}'`) < menuRow.indexOf(`key: '${k}'`))) && !/key: 'back'|key: 'forward'/.test(menuRow));
+const cookieRow = /<ListRow\s+icon="browser"[\s\S]*?title=\{pageMenuCopy\.siteCookies\}[\s\S]*?\/>/.exec(read('components/browser/SiteSettingsSheet.tsx'))?.[0] ?? '';
 check('Allow cookies from other sites is in Site controls and says which site it is for',
-  /menuSection === 'site' && hasPage[\s\S]*?title=\{pageMenuCopy\.siteCookies\}/.test(scr) && /siteCookiesOn\(cookieSite\)/.test(cookieRow) && /siteCookiesOff/.test(cookieRow));
+  /<SiteSettingsSheet[\s\S]*?onToggleCookies=\{cookieSwitch \? toggleSiteCookies : undefined\}/.test(scr) && /siteCookiesOn\(cookieSite\)/.test(cookieRow) && /siteCookiesOff/.test(cookieRow));
 check('that switch is hidden where it would do nothing: every site allowed, or a tab opened for a sign-in or a check',
   /const cookieSwitch = [^;]*isWebPage[^;]*prefs\.blockThirdPartyCookies && !isOpenedUp\(activeId\)/.test(scr));
 {
@@ -122,12 +157,12 @@ check('that switch is hidden where it would do nothing: every site allowed, or a
   check('but not with private browsing on: that tab is a normal one, so the choice would be saved for good', shown({ privateOn: true, normalTab: true }) === false);
   check('a page opened for a sign-in never has it', !shown({ privateOn: false, normalTab: true, openedUp: true }) && !shown({ privateOn: true, normalTab: true, openedUp: true }));
 }
-check('it reloads once, after the menu has closed', /toggleSiteCookies\(\);\s*closeSiteSettings\(\);/.test(scr) && /cookiesAllowedIn\(r\.id\) !== r\.cookies/.test(scr));
+check('a changed cookie choice reloads once after Site settings closes', /onClose=\{\(\) => closeSiteSettings\(\)\}/.test(scr) && /cookiesAllowedIn\(r\.id\) !== r\.cookies/.test(scr));
 check('in Site settings the cookie switch has a heading of its own, with ad blocking off too',
   /\{onToggleCookies \? \(\s*<>\s*<Text style=\{styles\.section\} accessibilityRole="header">\s*\{c\.cookiesSection\}\s*<\/Text>\s*<ListRow\s+icon="browser"\s+title=\{pageMenuCopy\.siteCookies\}/.test(read('components/browser/SiteSettingsSheet.tsx')));
 check('sign-in tabs are left as they were', /blockThirdPartyCookies=\{prefs\.blockThirdPartyCookies && !isOpenedUp\(t\.id\)\}/.test(scr) && /crossSiteAllowHosts=\{crossSiteHosts\(t\.id, prefs\.privateBrowsing && !signInForTab\(t\.id\), prefs\.crossSiteAllowHosts\)\}/.test(scr));
-check('menu Block ads reuses the site switch and its reload', /onPress: toggleAdsFromMenu/.test(menuRow) && /toggleAds\(\);\s*closeSiteSettings\(\);/.test(scr));
-check('Forward is a row shown only with a page ahead', /page\?\.canGoForward \? \(\s*<ListRow\s+icon="forward"/.test(scr));
+check('Site settings tile opens the same switch and closing it handles reload', /setSiteOpen\(true\)/.test(menuRow) && /onToggleAds=\{toggleAds\}/.test(scr) && /closeSiteSettings\(\)/.test(scr));
+check('Back and Forward are absent from the root menu rows', !/title=\{bc\.address\.back\}|title=\{pageMenuCopy\.forward\}/.test(rootMenu));
 check('the blocked count is not an overlay pill', !/blockedPill/.test(scr));
 check('the blocked count shows in Site settings (ads toggle subtitle) and in the menu summary', /adsBlockedCount > 0 \? c\.blockedOnPage\(adsBlockedCount\)/.test(read('components/browser/SiteSettingsSheet.tsx')) && /blockedHereTotal > 0 \? pageMenuCopy\.blockedHere\(blockedHereTotal\)/.test(scr));
 check('the separate hint has a card background and a hairline border', /backgroundColor: c\.surface,/.test(styleBlock(fb, 'hint')) && /borderWidth: 1/.test(styleBlock(fb, 'hint')));

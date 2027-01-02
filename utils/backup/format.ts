@@ -79,7 +79,7 @@ export const PART_PREFS: Record<Exclude<BackupPart, 'torrents' | 'downloads' | '
 };
 
 export const BROWSER_RESTORE_KEYS = [
-  'toolbarPosition', 'toolbarShortcut', 'desktopMode', 'hideSmallFiles', 'filesSort', 'nameFilesAfterPage', 'showFilesButton',
+  'linkBehaviour', 'toolbarPosition', 'toolbarShortcut', 'desktopMode', 'hideSmallFiles', 'filesSort', 'nameFilesAfterPage', 'showFilesButton',
   'sayFilesFound', 'filesButtonSpot', 'browserTextZoom', 'darkPages', 'showBookmarksOnStart',
   'streamQuality', 'videoType', 'soundLanguage', 'audioQuality', 'audioFormat', 'mp3Bitrate',
   'playlistFolders', 'playlistNumbering', 'embedInVideo', 'openLinksInGroup', 'showSiteIcons', 'hideTabPreviews',

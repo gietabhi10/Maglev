@@ -78,6 +78,7 @@ Colours come from `ThemeColors` in `constants/theme.ts`. The table shows the def
 | `accent` | `#CCFF00` | Primary fills, active state, done. A fill, not a text colour. |
 | `onAccent` | dark on dark themes, white on light | Text and icons on an `accent` fill. |
 | `accentText` | `#CCFF00` | Accent-coloured text and icons on `bg` or `surface`. |
+| `privateAccent` | `#A78BFA` | Violet text and icons for active private browsing, independent of the selected accent. |
 | `download` | `#00E5FF` | Downloading and inbound speed. Becomes blue when the accent is cyan, so it never matches "active". |
 | `upload` | `#CCFF00` | Uploading, seeding. |
 | `paused` | `#8B949E` | Paused and idle. |

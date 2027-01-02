@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../../context/ThemeContext';
-import { ThemeColors, spacing, touch, type } from '../../constants/theme';
+import { ThemeColors, radius, spacing, touch, type } from '../../constants/theme';
 import { PixelIcon, PixelIconName } from '../PixelIcon';
 import { PressableScale } from './PressableScale';
 
@@ -9,6 +9,10 @@ export interface IconAction {
   key: string;
   icon: PixelIconName;
   label: string;
+  /** Overrides the spoken label, for example to include the count shown in the badge. */
+  accessibilityLabel?: string;
+  /** Short count or count cap shown beside the icon. */
+  badge?: string;
   onPress: () => void;
   onLongPress?: () => void;
   disabled?: boolean;
@@ -63,11 +67,20 @@ export function IconActionRow({ actions }: { actions: IconAction[] }) {
         onLongPress={a.onLongPress}
         disabled={a.disabled}
         accessibilityRole="button"
-        accessibilityLabel={a.label}
+        accessibilityLabel={a.accessibilityLabel ?? a.label}
         accessibilityState={{ disabled: !!a.disabled, selected: !!a.active }}
         style={wrapped ? [styles.item, { width: itemWidth }] : [styles.item, styles.itemShare]}
       >
-        <PixelIcon name={a.icon} size={24} color={tint} />
+        {a.badge ? (
+          <View style={styles.badgedIcon} accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+            <PixelIcon name={a.icon} size={24} color={tint} />
+            <View style={styles.badge}>
+              <Text style={styles.badgeText} numberOfLines={1} maxFontSizeMultiplier={1.3}>{a.badge}</Text>
+            </View>
+          </View>
+        ) : (
+          <PixelIcon name={a.icon} size={24} color={tint} />
+        )}
         <Text style={[styles.label, share < 1 && { fontSize: type.size.xs * share }, { color: a.disabled ? colors.textFaint : a.destructive ? colors.danger : a.active ? colors.accentText : colors.textMuted }]} numberOfLines={2}>
           {a.label}
         </Text>
@@ -112,6 +125,9 @@ const makeStyles = (c: ThemeColors) =>
     // Only the one-line row shares its width. A wrapped item keeps its own width, and flex: 1 would set that width aside.
     itemShare: { flex: 1 },
     item: { minHeight: 48, minWidth: touch.min, alignItems: 'center', justifyContent: 'center', gap: spacing.xs },
+    badgedIcon: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+    badge: { minWidth: 20, minHeight: 20, paddingHorizontal: 3, borderRadius: radius.sm, alignItems: 'center', justifyContent: 'center', backgroundColor: c.accent },
+    badgeText: { ...type.mono, fontSize: type.size.xs, color: c.onAccent, includeFontPadding: false },
     measure: { position: 'absolute', opacity: 0, left: 0, top: 0 },
     label: { ...type.body, fontSize: type.size.xs, textAlign: 'center' },
   });

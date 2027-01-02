@@ -930,7 +930,21 @@
     "menu": {
       "tools": "페이지 도구",
       "site": "사이트 설정",
-      "library": "라이브러리"
+      "library": "북마크, 방문 기록 및 비밀번호",
+      "newPrivateTab": "새 비공개 탭",
+      "leavePrivate": "비공개 탐색 종료",
+      "siteProtections": "사이트 보호"
+    },
+    "linkChoice": {
+      "title": "링크 열기",
+      "currentTab": "이 탭에서 열기",
+      "newTab": "새 탭에서 열기",
+      "privateTab": "비공개 탭에서 열기",
+      "group": "그룹에서 열기",
+      "groupTitle": "그룹 선택",
+      "noGroups": "아직 탭 그룹이 없습니다.",
+      "done": "완료",
+      "privateBody": "일반 탭은 따로 보관됩니다. 전환 후 이 링크는 새 비공개 탭에서 열립니다."
     },
     "mediaMenuTitle": {
       "video": "동영상",
@@ -1138,6 +1152,12 @@
         "httpsFirstSubtitle": "먼저 사이트의 보안 버전을 열고, 실패하면 http로 전환합니다."
       },
       "general": {
+        "linkBehaviour": "링크 열기 방식",
+        "linkBehaviourCaption": "일반 탭에서 지원되는 링크에 적용됩니다. 일부 링크와 로그인 페이지는 현재 탭에서 열립니다.",
+        "linkBehaviourUnavailable": "이 기기에서는 링크 열기 방식을 변경할 수 없습니다. 선택한 설정은 지원되는 기기에서 사용하도록 저장됩니다.",
+        "linkCurrent": "현재 탭에서 열기",
+        "linkNew": "새 탭에서 열기",
+        "linkAsk": "항상 묻기",
         "toolbarPosition": "주소 표시줄 위치",
         "toolbarShortcut": "도구 모음 바로가기",
         "toolbarTop": "위",

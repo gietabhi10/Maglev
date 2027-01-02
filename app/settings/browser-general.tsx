@@ -1,7 +1,7 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Stack, useFocusEffect } from 'expo-router';
-import { openLinksState, setOpenLinks } from 'maglev-engine';
+import { linkTapRoutingAvailable, openLinksState, setOpenLinks } from 'maglev-engine';
 import { textSizeCopy, browserTabs } from '../../constants/copy';
 import { browserSettingsCopy, searchEngineNames } from '../../constants/browserSettingsCopy';
 import { useTheme } from '../../context/ThemeContext';
@@ -175,6 +175,11 @@ export default function BrowserGeneralSettings() {
       </Section>
 
       <Section title={browserTabs.groups.settingsSection}>
+        <ChipGroup label={copy.linkBehaviour} caption={linkTapRoutingAvailable() ? copy.linkBehaviourCaption : copy.linkBehaviourUnavailable} options={[
+          { value: 'current', label: copy.linkCurrent },
+          { value: 'new', label: copy.linkNew },
+          { value: 'ask', label: copy.linkAsk },
+        ]} value={prefs.linkBehaviour} onChange={(linkBehaviour) => setPrefs({ linkBehaviour })} />
         <Card>
           <ListRow
             title={browserTabs.groups.stripSetting}

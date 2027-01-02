@@ -4,6 +4,7 @@ import * as Clipboard from 'expo-clipboard';
 import { type BrowserLongPressEvent } from 'maglev-engine';
 import { browserTabs, notices } from '../../constants/copy';
 import { haptic } from '../../constants/haptics';
+import { browserCopy } from '../../constants/browserCopy';
 import { ListRow } from '../ui';
 import type { PixelIconName } from '../PixelIcon';
 import { FloatingSheet, afterSheetCloses } from './FloatingSheet';
@@ -15,6 +16,8 @@ export interface LinkMenuProps {
   target: LinkMenuTarget | null;
   onClose: () => void;
   openInTab: (url: string, background: boolean) => void;
+  openInCurrent?: (url: string) => void;
+  openInPrivate?: (url: string) => void;
   /** "Open in new tab in group". Undefined hides the row (a sign-in tab, or a normal tab while private browsing is on). */
   openInGroup?: (url: string) => void;
   download: (url: string) => void;
@@ -22,7 +25,7 @@ export interface LinkMenuProps {
   notify: (message: string) => void;
 }
 
-type Row = { icon: PixelIconName; title: string; run: () => void };
+type Row = { icon: PixelIconName; title: string; run: () => void; private?: boolean };
 
 /** Middle-truncates a long address to one line. */
 export function middleTruncate(s: string, max = 52): string {
@@ -33,7 +36,7 @@ export function middleTruncate(s: string, max = 52): string {
 }
 
 /** The long-press menu. Rows per kind. Every action closes the menu first. */
-export function LinkMenu({ target, onClose, openInTab, openInGroup, download, addTorrent, notify }: LinkMenuProps) {
+export function LinkMenu({ target, onClose, openInTab, openInCurrent, openInPrivate, openInGroup, download, addTorrent, notify }: LinkMenuProps) {
   const last = useRef<LinkMenuTarget | null>(target);
   if (target) last.current = target;
   const t = target ?? last.current;
@@ -63,6 +66,8 @@ export function LinkMenu({ target, onClose, openInTab, openInGroup, download, ad
       return out;
     }
     const linkRows = (u: string): Row[] => [
+      ...(openInPrivate ? [{ icon: 'private-mask' as const, title: browserCopy.linkChoice.privateTab, private: true, run: () => openInPrivate(u) }] : []),
+      ...(openInCurrent ? [{ icon: 'forward' as const, title: browserCopy.linkChoice.currentTab, run: () => openInCurrent(u) }] : []),
       { icon: 'plus', title: L.openNewTab, run: () => openInTab(u, false) },
       { icon: 'external', title: L.openBackground, run: () => openInTab(u, true) },
       ...(openInGroup ? [{ icon: 'grid-3x2' as const, title: browserTabs.groups.openInGroup, run: () => openInGroup(u) }] : []),
@@ -81,24 +86,20 @@ export function LinkMenu({ target, onClose, openInTab, openInGroup, download, ad
     if (link) out.push(...linkRows(link));
     if (t.kind === 'imageLink' && image) out.push({ icon: 'download', title: L.downloadImage, run: () => download(image) });
     return out;
-  }, [t, openInTab, openInGroup, download, addTorrent, notify]);
+  }, [t, openInTab, openInCurrent, openInPrivate, openInGroup, download, addTorrent, notify]);
 
   if (!t) return null;
   const title = middleTruncate((t.kind === 'image' ? t.imageUrl : t.url) ?? '');
   return (
     <FloatingSheet visible={target != null} onClose={onClose} title={title}>
-      {rows.map((r) => (
-        <ListRow
-          key={r.title}
-          icon={r.icon}
-          title={r.title}
-          onPress={() => {
-            haptic('select');
-            onClose();
-            r.run();
-          }}
-        />
-      ))}
+      {rows.map((row) => {
+        const run = () => {
+          haptic('select');
+          onClose();
+          row.run();
+        };
+        return <ListRow key={row.title} icon={row.icon} iconSize={row.private ? 24 : undefined} title={row.title} onPress={run} />;
+      })}
     </FloatingSheet>
   );
 }

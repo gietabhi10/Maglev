@@ -13,6 +13,7 @@ import android.util.Log
 import android.webkit.CookieManager
 import android.webkit.WebSettings
 import android.webkit.WebView
+import androidx.webkit.WebViewFeature
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -114,6 +115,15 @@ object WebViewSupport {
 
     /** True when the WebView already loaded in this process. Asks nothing. */
     fun loadedNow(): Boolean = known == true && !broken
+
+    /** Link routing needs trusted DOM evidence from WebView's isolated world. */
+    fun linkTapRoutingAvailable(): Boolean = try {
+        loaded() && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT) &&
+            WebViewFeature.isFeatureSupported(WebViewFeature.JS_INJECTION_IN_FRAME_AND_WORLD)
+    } catch (t: Throwable) {
+        noteBroken(t)
+        false
+    }
 
     /** True when only a new process can bring the browser back: [recheck] can't, whatever the person turns on. */
     fun needsRestart(): Boolean = broken

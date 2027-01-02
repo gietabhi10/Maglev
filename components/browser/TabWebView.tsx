@@ -12,6 +12,8 @@ import {
   type BrowserFindResultEvent,
   type BrowserFoundEvent,
   type BrowserPlayingMediaEvent,
+  type BrowserLinkBehaviour,
+  type BrowserLinkTapEvent,
   type BrowserLongPressEvent,
   type BrowserMediaHitEvent,
   type BrowserMagnetEvent,
@@ -46,6 +48,7 @@ export type TabHandlers = {
   onRefused(id: string, e: BrowserRefusedEvent): void;
   onCrashed(id: string): void;
   onPageNote(id: string, e: BrowserNoteEvent): void;
+  onLinkTap(id: string, e: BrowserLinkTapEvent): void;
   onNewWindow(id: string, e: BrowserNewWindowEvent): void;
   onPopupRequest(id: string, e: BrowserPopupRequestEvent): void;
   onPopupBlocked(id: string, e: BrowserPopupBlockedEvent): void;
@@ -80,6 +83,7 @@ export interface TabWebViewProps {
   /** Private browsing: the view bypasses the page cache. */
   privateMode: boolean;
   mediaInspection: boolean;
+  linkBehaviour?: BrowserLinkBehaviour;
   previewDocument?: string;
   showSiteIcons: boolean;
   popupPolicy: PopupPolicy;
@@ -178,7 +182,7 @@ export function PageSlot({ slot, offset, pageWidth, pointerEvents, children }: P
  * ignores touches but stays mounted, so switching back is instant. A neighbour of the active tab is shown beside it
  * during a swipe, still paused (native `active` false) and without touches.
  */
-export const TabWebView = React.memo(function TabWebView({ id, url, urlSource, referrer, active, slot, offset, pageWidth, adBlock, allowAdsHosts, desktopMode, allImages = false, textZoom, privateMode, mediaInspection, previewDocument, showSiteIcons, popupPolicy, popupAllowHosts, popupBlockHosts, redirectBlockHosts, redirectAllowPairs, pullToRefresh, blockThirdPartyCookies = true, crossSiteAllowHosts, httpsFirst = true, globalPrivacyControl = true, refreshColor, refreshBackground, appDark, darkPages, handlers: h, register }: TabWebViewProps) {
+export const TabWebView = React.memo(function TabWebView({ id, url, urlSource, referrer, active, slot, offset, pageWidth, adBlock, allowAdsHosts, desktopMode, allImages = false, textZoom, privateMode, mediaInspection, linkBehaviour = 'current', previewDocument, showSiteIcons, popupPolicy, popupAllowHosts, popupBlockHosts, redirectBlockHosts, redirectAllowPairs, pullToRefresh, blockThirdPartyCookies = true, crossSiteAllowHosts, httpsFirst = true, globalPrivacyControl = true, refreshColor, refreshBackground, appDark, darkPages, handlers: h, register }: TabWebViewProps) {
   const ref = useRef<MaglevBrowserRef>(null);
   const [auth, setAuth] = React.useState<Exclude<BrowserHttpAuthEvent, { cancelled: true }>>();
   const closeAuth = React.useCallback(() => {
@@ -203,6 +207,7 @@ export const TabWebView = React.memo(function TabWebView({ id, url, urlSource, r
       onRefused: (e: BrowserRefusedEvent) => h.onRefused(id, e),
       onCrashed: () => h.onCrashed(id),
       onPageNote: (e: BrowserNoteEvent) => h.onPageNote(id, e),
+      onLinkTap: (e: BrowserLinkTapEvent) => { if (e.tabId === id) h.onLinkTap(id, e); },
       onNewWindow: (e: BrowserNewWindowEvent) => h.onNewWindow(id, e),
       onPopupRequest: (e: BrowserPopupRequestEvent) => h.onPopupRequest(id, e),
       onPopupBlocked: (e: BrowserPopupBlockedEvent) => h.onPopupBlocked(id, e),
@@ -234,6 +239,7 @@ export const TabWebView = React.memo(function TabWebView({ id, url, urlSource, r
       textZoom={textZoom}
       privateMode={privateMode}
       mediaInspection={mediaInspection}
+      linkBehaviour={privateMode || auth ? 'current' : linkBehaviour}
       previewDocument={auth ? '' : previewDocument}
       showSiteIcons={showSiteIcons}
       popupPolicy={popupPolicy}
