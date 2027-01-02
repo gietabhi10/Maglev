@@ -2,6 +2,8 @@ import * as React from 'react';
 import { Platform, requireNativeViewManager, requireOptionalNativeModule } from 'expo-modules-core';
 import { AppState, StyleSheet, Text, View } from 'react-native';
 import type { StyleProp, ViewStyle } from 'react-native';
+import type { StreamKind } from './MaglevEngine.types';
+import { browserCopy } from '../../../constants/browserCopy.ts';
 import type { PasswordCharge, PasswordChargeEvent, PasswordFillEvent, PasswordReply } from './MaglevPasswords.ts';
 
 /**
@@ -32,7 +34,7 @@ export type FoundItem = {
   height: number | null;
   /** `stream-sniff`: a playlist the page fetched, found by the type the server sent rather than by its address. */
   source: 'network' | 'page' | 'page-more' | 'download' | 'stream-sniff';
-  stream: null | 'hls' | 'dash';
+  stream: null | StreamKind;
   /** An idle child player declared this playlist. Wait for selection or independent confirmation before probing. */
   provisional?: boolean;
   pageUrl: string;
@@ -63,7 +65,7 @@ export type FoundItem = {
 
 export type BrowserClearOptions = { cookies: boolean; cache: boolean };
 
-export type BrowserRefusalReason = 'popup' | 'scheme' | 'ssl' | 'permission' | 'local' | 'notFound' | 'redirectNotFound';
+export type BrowserRefusalReason = 'popup' | 'scheme' | 'ssl' | 'permission' | 'local' | 'notFound' | 'redirectNotFound' | 'privateCleanup';
 
 export type BrowserPageEvent = {
   /** Changes even on a same-address reload. Older native views omit it. */
@@ -141,6 +143,8 @@ export type BrowserNoteEvent =
   | { note: 'interruptedDownload'; ticket: string; expiresAt: number }
   | { note: 'drm' | 'blob' | 'fileBusy' | 'fileFailed' | 'fileTooBig' | 'fileNoSpace' | 'archiveStopped' };
 
+export type BrowserLinkBehaviour = 'current' | 'new' | 'ask';
+export type BrowserLinkTapEvent = { url: string; tabId: string; documentId: string };
 export type PopupKind = 'window' | 'redirect' | 'app';
 /** Open `url` in a new foreground tab with this tab as its opener. `gesture` is true for a tapped link or `window.open`. */
 export type BrowserNewWindowEvent = { url: string; gesture: boolean };
@@ -231,6 +235,7 @@ export type MaglevBrowserProps = {
   /** Private browsing: the page cache is bypassed while true. */
   privateMode?: boolean;
   mediaInspection?: boolean;
+  linkBehaviour?: BrowserLinkBehaviour;
   previewDocument?: string;
   showSiteIcons?: boolean;
   /** Pull down at the top of a page to reload it. Default true. */
@@ -262,6 +267,7 @@ export type MaglevBrowserProps = {
   onRefused?: (e: BrowserRefusedEvent) => void;
   onCrashed?: () => void;
   onPageNote?: (e: BrowserNoteEvent) => void;
+  onLinkTap?: (e: BrowserLinkTapEvent) => void;
   onNewWindow?: (e: BrowserNewWindowEvent) => void;
   onPopupRequest?: (e: BrowserPopupRequestEvent) => void;
   onPopupBlocked?: (e: BrowserPopupBlockedEvent) => void;
@@ -347,6 +353,7 @@ type NativeProps = {
   textZoom?: number;
   privateMode?: boolean;
   mediaInspection?: boolean;
+  linkBehaviour?: BrowserLinkBehaviour;
   previewDocument?: string;
   showSiteIcons?: boolean;
   pullToRefresh?: boolean;
@@ -370,6 +377,7 @@ type NativeProps = {
   onRefused?: (e: NativeEvent<BrowserRefusedEvent>) => void;
   onCrashed?: (e: NativeEvent<object>) => void;
   onPageNote?: (e: NativeEvent<BrowserNoteEvent>) => void;
+  onLinkTap?: (e: NativeEvent<BrowserLinkTapEvent>) => void;
   onNewWindow?: (e: NativeEvent<BrowserNewWindowEvent>) => void;
   onPopupRequest?: (e: NativeEvent<BrowserPopupRequestEvent>) => void;
   onPopupBlocked?: (e: NativeEvent<BrowserPopupBlockedEvent>) => void;
@@ -407,10 +415,6 @@ export function TabThumbnail({ tabId, privateMode, documentId, address }: Omit<T
     ? <NativeThumbnail tabId={tabId} privateMode={privateMode} documentId={documentId} address={address} style={StyleSheet.absoluteFill} /> : null;
 }
 
-const NOT_AVAILABLE = "The browser isn't available in this build.";
-/** The screens show their own copy first (constants/copy.ts `noWebView`); this is the last guard. */
-const NO_WEBVIEW = "Maglev's browser needs Android System WebView or Chrome.";
-
 /**
  * False when this phone has no working WebView: Chrome and Android System WebView are both turned off or broken (seen on
  * Android 7 to 9, where Chrome provides it). Then the native view can't be made, so nothing that needs a WebView may
@@ -424,6 +428,15 @@ export function webViewAvailable(): boolean {
     return Native.webViewAvailable() !== false;
   } catch {
     return true;
+  }
+}
+
+/** True when Android can prove a tapped link in the WebView's isolated world. */
+export function linkTapRoutingAvailable(): boolean {
+  try {
+    return !viewFailed && typeof Native?.linkTapRoutingAvailable === 'function' && Native.linkTapRoutingAvailable() === true;
+  } catch {
+    return false;
   }
 }
 
@@ -571,7 +584,7 @@ const NOT_ANSWERED: PasswordReply<BrowserBoxAnswer> = { ok: true, accepted: fals
 const answered = (reply: Promise<PasswordReply<BrowserBoxAnswer>> | undefined) => (reply ? reply.catch(() => NOT_ANSWERED) : Promise.resolve(NOT_ANSWERED));
 
 export const MaglevBrowser = React.forwardRef<MaglevBrowserRef, MaglevBrowserProps>(function MaglevBrowser(
-  { onHttpAuth, onPasswordFill, onPasswordCharge, onPage, onFound, onPlayingMedia, onBlockedCount, onDownloadRequest, onMagnet, onRefused, onCrashed, onPageNote, onNewWindow, onPopupRequest, onPopupBlocked, onLongPress, onFindResult, onMediaHit, onReloadState, onBlockedPage, onLoadError, ...rest },
+  { onHttpAuth, onPasswordFill, onPasswordCharge, onPage, onFound, onPlayingMedia, onBlockedCount, onDownloadRequest, onMagnet, onRefused, onCrashed, onPageNote, onLinkTap, onNewWindow, onPopupRequest, onPopupBlocked, onLongPress, onFindResult, onMediaHit, onReloadState, onBlockedPage, onLoadError, ...rest },
   ref,
 ) {
   const nativeRef = React.useRef<MaglevBrowserRef | null>(null);
@@ -630,7 +643,7 @@ export const MaglevBrowser = React.forwardRef<MaglevBrowserRef, MaglevBrowserPro
   if (!NativeBrowser || noWebView) {
     return (
       <View style={[styles.fallback, rest.style]}>
-        <Text style={styles.fallbackText}>{noWebView ? NO_WEBVIEW : NOT_AVAILABLE}</Text>
+        <Text style={styles.fallbackText}>{noWebView ? browserCopy.fallback.noWebView : browserCopy.fallback.unavailable}</Text>
       </View>
     );
   }
@@ -651,6 +664,7 @@ export const MaglevBrowser = React.forwardRef<MaglevBrowserRef, MaglevBrowserPro
       onRefused={onRefused ? (e) => onRefused(e.nativeEvent) : undefined}
       onCrashed={onCrashed ? () => onCrashed() : undefined}
       onPageNote={onPageNote ? (e) => onPageNote(e.nativeEvent) : undefined}
+      onLinkTap={onLinkTap ? (e) => onLinkTap(e.nativeEvent) : undefined}
       onNewWindow={onNewWindow ? (e) => onNewWindow(e.nativeEvent) : undefined}
       onPopupRequest={onPopupRequest ? (e) => onPopupRequest(e.nativeEvent) : undefined}
       onPopupBlocked={onPopupBlocked ? (e) => onPopupBlocked(e.nativeEvent) : undefined}
@@ -724,7 +738,7 @@ export type FilterStatus = {
   reverted: string[] | null;
   revertCount: number;
   lastUpdate: FilterUpdateResult | null;
-  /** No engine was started: this phone (no working WebView, or 2 GB) loads it when the browser first opens. */
+  /** The list switches are known, but nothing has requested the filter engine yet. */
   loadsWithBrowser?: boolean;
 };
 
@@ -740,7 +754,7 @@ export type FilterConfig = {
 const unavailable = (): { ok: false; code: FilterErrorCode; message: string } => ({
   ok: false,
   code: 'ENGINE_UNAVAILABLE',
-  message: NOT_AVAILABLE,
+  message: browserCopy.fallback.unavailable,
 });
 
 async function call<T>(name: string, ...args: unknown[]): Promise<FilterResult<T>> {

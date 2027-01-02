@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 const ts = require('typescript');
+const { browserCopy } = require('../constants/browserCopy.ts');
 const read = (p) => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
 const exists = (p) => fs.existsSync(path.join(__dirname, '..', p));
 let failed = 0;
@@ -82,11 +83,16 @@ const bm = browser.indexOf("router.push('/browser-bookmarks')");
 const hist = browser.indexOf("router.push('/browser-history')");
 check('page menu pushes /browser-bookmarks', bm > 0);
 check('Bookmarks row comes before the History row', bm > 0 && hist > bm);
-check('Bookmarks row uses the bookmark icon and menuRow copy', /icon="bookmark"\s+title=\{bookmarkCopy\.menuRow\}/.test(browser));
-check('Bookmarks row sits outside the page-only block', (() => {
-  const row = browser.indexOf('bookmarkCopy.menuRow');
-  const start = browser.lastIndexOf('{hasPage ? (', row);
-  return start >= 0 && /<\/>\s*\) : null\}\s*<ListRow\s+icon="bookmark"\s+title=\{$/.test(browser.slice(start, row));
+check('Bookmarks row uses the bookmark icon and menuRow copy', /icon="bookmark"[^>]*title=\{bookmarkCopy\.menuRow\}/.test(browser));
+check('Library and Bookmarks remain reachable on a blank tab', (() => {
+  const root = browser.slice(browser.indexOf('<Sheet visible={menuOpen}'), browser.indexOf('</Sheet>', browser.indexOf('<Sheet visible={menuOpen}')));
+  const libraryStart = browser.lastIndexOf('<Sheet', browser.indexOf('visible={libraryOpen}'));
+  const library = browser.slice(libraryStart, browser.indexOf('</Sheet>', libraryStart));
+  return browserCopy.menu.library === 'Bookmarks, history & passwords' && /<ListRow icon="bookmark" title=\{bc\.menu\.library\}/.test(root) &&
+    /setMenuOpen\(false\);[\s\S]*?setLibraryOpen\(true\)/.test(root) &&
+    /visible=\{libraryOpen\}/.test(library) &&
+    /title=\{bookmarkCopy\.menuRow\}[\s\S]*?router\.push\('\/browser-bookmarks'\)/.test(library) &&
+    !/libraryOpen && hasPage/.test(browser);
 })());
 
 // 4. Start page.

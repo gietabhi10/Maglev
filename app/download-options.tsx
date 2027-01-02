@@ -47,7 +47,6 @@ import {
   MP3_BITRATES, OPUS_NOTE, audioLadder, audioOptionFor, audioSaveOf, effectiveFormat, fallbackNote, formatsOffered, mp3AboveSource, mp3Kbps,
   pickRung, resolvedFormat, rungEstimate, rungLabel, sourceFor, type AudioFormatPref, type AudioRung, type AudioSave, type Mp3BitratePref,
 } from '../utils/audioLadder';
-import { coverPath, dropCover, fetchCover } from '../utils/audioCover';
 import {
   READ_WITH_ACCOUNT, applySoundQuality, baseNameProblem, buildVideoSiteInfo, defaultSoundQuality, defaultVideoOption, defaultSubtitlePicks, engineHeaders, errorEndsHere,
   languageName, optionSoundIdentity, audioLanguageOption, partsOption, phoneTrackKey, soundAfterLanguageChange, soundChoice, soundLanguageLabel, soundLanguageName, soundLanguageTag, suggestedBaseName,
@@ -57,6 +56,7 @@ import {
 import { startVideoSiteStream } from '../utils/videoSiteStream';
 import { loadPlaybackSupport, usePlaybackSupport } from '../utils/playbackSupport';
 import { partsSegments } from '../utils/prefs/linkDownloads';
+import { addCopy } from '../constants/addCopy.ts';
 
 /** `ask`: a link nothing vouched for waits for a tap. `reading`: a read is running. `open`: the choices. `error`: the read failed. */
 type Phase = 'ask' | 'updating' | 'reading' | 'open' | 'error';
@@ -146,7 +146,8 @@ function DownloadOptions({ url, holder, since, file, handoff, ticketSite, accoun
   // Edge-to-edge Android does not resize for the keyboard, so lift the list and the Download button by what it covers.
   const { ref: kbRef, inset: kbInset } = useKeyboardInset();
   const { height, fontScale } = useWindowDimensions();
-  const pinActions = height - kbInset >= MIN_PINNED_HEIGHT;
+  const narrow = useNarrowText();
+  const pinActions = !narrow && height - kbInset >= MIN_PINNED_HEIGHT;
   const stackExt = fontScale >= 1.295;
 
   const styles = useMemo(() => makeStyles(colors), [colors]);
@@ -273,7 +274,6 @@ function DownloadOptions({ url, holder, since, file, handoff, ticketSite, accoun
   // Photo and All save items of the post (through the queue when there are several), not one row of the list below.
   const itemMode = activeMode === 'photo' || activeMode === 'all';
   // Two tiles a row, or one when large text leaves too little room for two.
-  const narrow = useNarrowText();
   // The tiles slide in as the list arrives, like the files of a torrent.
   const itemsArriving = useArrivalClock(itemMode);
   // The preview grid's tiles, kept while nothing they show changes: typing a file name does not rebuild them.
@@ -681,7 +681,7 @@ function DownloadOptions({ url, holder, since, file, handoff, ticketSite, accoun
   const nameProblem = baseNameProblem(baseName);
   // Save subtitles is on but no language is picked: nothing would be saved, so Download waits and says why.
   const needsLanguage = activeMode === 'video' && subsOn && (info?.subtitles.length ?? 0) > 0 && subLangs.length === 0;
-  const nameError = nameProblem === 'empty' ? 'Enter a file name.' : nameProblem === 'slash' ? "A file name can't contain a slash." : null;
+  const nameError = nameProblem === 'empty' ? addCopy.nameRequired : nameProblem === 'slash' ? addCopy.nameNoSlash : null;
 
   /** Another link has taken the screen, or the person has left it: only the app's notice can still say the add failed. */
   const sayIfUnseen = (res: Parameters<typeof startFailedNotice>[0]) => {
@@ -698,7 +698,8 @@ function DownloadOptions({ url, holder, since, file, handoff, ticketSite, accoun
    */
   const downloadItems = async (): Promise<boolean> => {
     if (!info || itemCount === 0) return false;
-    const base = sanitizeFileName(baseName.trim()) || photoCopy.label;
+    const typedName = sanitizeFileName(baseName.trim());
+    const base = typedName || 'Photo'; // i18n-ok: a file name, the same in every language
     const all = activeMode === 'all';
     if (!all && photos.length === 1) {
       const p = photoPicks[0];
@@ -726,7 +727,7 @@ function DownloadOptions({ url, holder, since, file, handoff, ticketSite, accoun
     // A private card's explicit retry can grant the queue access while page reads stay off.
     const privateQueueGrant = privateOpen && accountOn && accountSite && postGeneration;
     const res = await maglevEngine.videoQueueStart({
-      title: info.title || base,
+      title: info.title || typedName || photoCopy.label,
       pageUrl: postLink(url),
       quality: all ? allQueueQuality(videoPrefs.streamQuality) : 'photo',
       // A queue can only say a folder, so the card offers only choices that can be said as one.
@@ -764,7 +765,7 @@ function DownloadOptions({ url, holder, since, file, handoff, ticketSite, accoun
       prior.quality !== optionSoundIdentity(picked, qualityPick)?.quality ||
       (prior.bytes && picked.estBytes && picked.estBytes > prior.bytes * 1.2)
     )) {
-      setAddError(`${C.qualityChanged} Tap Download or Add to queue again to confirm.`);
+      setAddError(C.qualityChangedConfirm);
       return;
     }
     if (!answerIsFresh(readAt, Date.now()) || refreshingRef.current) {
@@ -782,7 +783,7 @@ function DownloadOptions({ url, holder, since, file, handoff, ticketSite, accoun
     if (activeMode === 'video' && tier && !selectedTier) {
       setTier(null);
       setAddStopped(false);
-      setAddError(`${C.qualityChanged} ${downloadOptionsNotice.confirmAgain}`);
+      setAddError(C.qualityChangedConfirm);
       return;
     }
     addingRef.current = true;
@@ -799,72 +800,64 @@ function DownloadOptions({ url, holder, since, file, handoff, ticketSite, accoun
       const joined = partsOption(picked);
       // The file the engine writes: what the ladder's save says, or MP3 / the site's own extension when there is no ladder.
       const outExt = audioSave && activeMode === 'audio' ? audioSave.ext : activeMode === 'audio' && audioFormat === 'mp3' ? 'mp3' : picked.ext;
-      // An MP3, an Opus file or an M4A carries the video's title, its artist, its album and its thumbnail. The thumbnail
-      // is fetched to a cache file the engine copies when the download is added, so the file goes again right after.
+      // Audio tags include the title, artist and album. Kotlin fetches the thumbnail alongside the transfer.
       // Best quality converts too when the best file is Opus (the rewrap), so it is the save that says so, not the chip.
       // With no ladder, an Audio only row taken out of a video or a playlist ends as an M4A Maglev writes, so it is tagged.
       const rowM4a = !!(picked.extractAudio || picked.stream || picked.ext.toLowerCase() === 'm4a');
       const savedConversion = audioSave ? audioSave.audioFormat : audioFormat === 'mp3' ? 'mp3' : rowM4a ? 'm4a' : null;
       const convertTo = activeMode === 'audio' && !joined ? savedConversion : null;
-      const cover = convertTo && !privateOpen ? await fetchCover(info.thumbnail, info.id || String(readAt)) : null;
-      const coverFile = coverPath(cover);
-      let res;
-      try {
-        const base = {
-          ...audioLanguageOption(picked),
-          headers: engineHeaders(picked.video),
-          pageUrl: spotlight ?? url,
-          ...(spotlight && activeMode === 'audio' ? { sound: true } : {}),
-          fromRead: true,
-          // Saving the whole post later finds this video by its mark. Its file link changes on every read.
-          ...(activeMode === 'video' ? { origin: postVideoOrigin(info, url) } : {}),
-          // Sound saves say how they were saved; a picture save says its height. Kept for the Stats screen.
-          ...statsOption({
-            via: 'video',
-            format: activeMode === 'audio' ? audioFormatOf(convertTo, !(audioFormat === 'm4a' || audioSave?.extractAudio || picked.extractAudio), outExt) : videoFormat(picked.height),
-            durationSec: durationSec ?? undefined,
-            ...(privateOpen ? { noSite: true, ...(accountOn ? { account: true } : {}) } : {}),
-          }),
-          name: `${sanitizeFileName(baseName.trim()) || 'Video'}.${outExt}`,
-          ...saveOptions(save.target),
-          ...(queued ? { paused: true, queued: true } : {}),
-          // A video Maglev joins (or rewraps from a stream) carries its title, channel, date, description, chapters and
-          // thumbnail inside the file, with the subtitles asked for below, when the Video sites setting says so.
-          // VideoEmbed fetches the thumbnail separately, so leave its address out on a private save.
-          ...(activeMode === 'video' && (joined || picked.stream) && videoPrefs.embedInVideo ? { videoTags: videoTagsOf(privateOpen ? { ...info, thumbnail: null } : info) } : {}),
-        };
-        // A site that only streams: the row is a playlist, saved by the stream path. Its MP3 and tag options go along,
-        // since the sound is converted or tagged after the stream is saved, just as for a plain file.
-        const artist = info.artist ?? info.uploader;
-        const withMp3 = convertTo
-          ? {
-              audioFormat: convertTo,
-              ...(convertTo === 'mp3' ? { mp3Bitrate: audioSave?.mp3Bitrate ?? mp3Kbps(mp3Rate) } : {}),
-              audioTitle: info.title,
-              ...(artist ? { audioArtist: artist } : {}),
-              ...(info.album ? { audioAlbum: info.album } : {}),
-              ...(info.trackNumber ? { audioTrack: info.trackNumber } : {}),
-              ...(coverFile ? { audioCoverPath: coverFile } : {}),
-              ...(info.lyricsCaptions ? { lyricsCaptions: info.lyricsCaptions } : {}),
-              ...(info.lyricsTrack ? { lyricsTrack: info.lyricsTrack } : {}),
-              ...(info.artist ? { lyricsArtist: info.artist } : {}),
-              ...(info.lyricsLead ? { lyricsLead: info.lyricsLead } : {}),
-              ...(privateOpen || info.lyricsPrivate ? { lyricsPrivate: true } : {}),
-            }
-          : {};
-        res = picked.stream
-          ? await startVideoSiteStream({ probeStream, startDownload }, picked, { ...base, ...withMp3 })
-          : await startDownload(picked.video.url, {
-              ...base,
-              // A joined pair is fetched in ranged chunks by the stream code, which takes no parts; a single file takes the setting.
-              // An M4A taken out of a video still says so: the engine keeps a plain sound file as it is when the tags
-              // can't be written, but must copy a video's sound out.
-              ...(joined ? { parts: joined } : picked.extractAudio && (!convertTo || convertTo === 'm4a') ? { extractAudio: true, ...partsSegments() } : partsSegments()),
-              ...withMp3,
-            });
-      } finally {
-        dropCover(cover);
-      }
+      const base = {
+        ...audioLanguageOption(picked),
+        headers: engineHeaders(picked.video),
+        pageUrl: spotlight ?? url,
+        ...(spotlight && activeMode === 'audio' ? { sound: true } : {}),
+        fromRead: true,
+        // Saving the whole post later finds this video by its mark. Its file link changes on every read.
+        ...(activeMode === 'video' ? { origin: postVideoOrigin(info, url) } : {}),
+        // Sound saves say how they were saved; a picture save says its height. Kept for the Stats screen.
+        ...statsOption({
+          via: 'video',
+          format: activeMode === 'audio' ? audioFormatOf(convertTo, !(audioFormat === 'm4a' || audioSave?.extractAudio || picked.extractAudio), outExt) : videoFormat(picked.height),
+          durationSec: durationSec ?? undefined,
+          ...(privateOpen ? { noSite: true, ...(accountOn ? { account: true } : {}) } : {}),
+        }),
+        name: `${sanitizeFileName(baseName.trim()) || 'Video'}.${outExt}`,
+        ...saveOptions(save.target),
+        ...(queued ? { paused: true, queued: true } : {}),
+        // A video Maglev joins (or rewraps from a stream) carries its title, channel, date, description, chapters and
+        // thumbnail inside the file, with the subtitles asked for below, when the Video sites setting says so.
+        // VideoEmbed fetches the thumbnail separately, so leave its address out on a private save.
+        ...(activeMode === 'video' && (joined || picked.stream) && videoPrefs.embedInVideo ? { videoTags: videoTagsOf(privateOpen ? { ...info, thumbnail: null } : info) } : {}),
+      };
+      // A site that only streams: the row is a playlist, saved by the stream path. Its MP3 and tag options go along,
+      // since the sound is converted or tagged after the stream is saved, just as for a plain file.
+      const artist = info.artist ?? info.uploader;
+      const withMp3 = convertTo
+        ? {
+            audioFormat: convertTo,
+            ...(convertTo === 'mp3' ? { mp3Bitrate: audioSave?.mp3Bitrate ?? mp3Kbps(mp3Rate) } : {}),
+            audioTitle: info.title,
+            ...(artist ? { audioArtist: artist } : {}),
+            ...(info.album ? { audioAlbum: info.album } : {}),
+            ...(info.trackNumber ? { audioTrack: info.trackNumber } : {}),
+            ...(!privateOpen && info.thumbnail ? { audioCoverUrl: info.thumbnail } : {}),
+            ...(info.lyricsCaptions ? { lyricsCaptions: info.lyricsCaptions } : {}),
+            ...(info.lyricsTrack ? { lyricsTrack: info.lyricsTrack } : {}),
+            ...(info.artist ? { lyricsArtist: info.artist } : {}),
+            ...(info.lyricsLead ? { lyricsLead: info.lyricsLead } : {}),
+            ...(privateOpen || info.lyricsPrivate ? { lyricsPrivate: true } : {}),
+          }
+        : {};
+      const res = picked.stream
+        ? await startVideoSiteStream({ probeStream, startDownload }, picked, { ...base, ...withMp3 })
+        : await startDownload(picked.video.url, {
+            ...base,
+            // A joined pair is fetched in ranged chunks by the stream code, which takes no parts; a single file takes the setting.
+            // An M4A taken out of a video still says so: the engine keeps a plain sound file as it is when the tags
+            // can't be written, but must copy a video's sound out.
+            ...(joined ? { parts: joined } : picked.extractAudio && (!convertTo || convertTo === 'm4a') ? { extractAudio: true, ...partsSegments() } : partsSegments()),
+            ...withMp3,
+          });
       if (res.ok) {
         noteAdded(res.id);
         closing = true;
@@ -914,10 +907,9 @@ function DownloadOptions({ url, holder, since, file, handoff, ticketSite, accoun
       setStartAfterRead(false);
       setAddStopped(false);
       if (asked?.rate && !sound?.rate) setTier(null);
-      const notice = rateChanged || (qualityChanged && asked?.key === sound?.key) || (sound && asked && !sound.label && !asked.label)
-        ? C.qualityChanged
-        : sound?.label ? `The sound track is now ${sound.label}.` : "We couldn't confirm the sound track.";
-      setAddError(`${notice} ${downloadOptionsNotice.confirmAgain}`);
+      setAddError(rateChanged || (qualityChanged && asked?.key === sound?.key) || (sound && asked && !sound.label && !asked.label)
+        ? C.qualityChangedConfirm
+        : sound?.label ? downloadOptionsNotice.soundChanged(sound.label) : downloadOptionsNotice.soundMissing);
       return;
     }
     if (!picked && !itemMode) return;
@@ -937,7 +929,7 @@ function DownloadOptions({ url, holder, since, file, handoff, ticketSite, accoun
   if (phase === 'ask') {
     const prompt = C.readPrompt(url, hostOf(url) || url);
     return (
-      <Screen title={C.title} onBack={close}>
+      <Screen title={C.title} onBack={close} scroll contentStyle={{ flexGrow: 1, justifyContent: 'center' }}>
         <EmptyBlock icon={prompt.icon} title={prompt.title} body={C.readThisBody} primary={{ label: prompt.label, onPress: () => void startRead(false, null) }} />
       </Screen>
     );
@@ -956,7 +948,7 @@ function DownloadOptions({ url, holder, since, file, handoff, ticketSite, accoun
           <View style={styles.loadingBar}>
             <ProgressBar indeterminate decorative />
           </View>
-          <Button label="Cancel" variant="ghost" onPress={close} />
+          <Button label={addCopy.cancel} variant="ghost" onPress={close} />
         </View>
       </Screen>
     );
@@ -1004,7 +996,7 @@ function DownloadOptions({ url, holder, since, file, handoff, ticketSite, accoun
     const toBrowser = (action.primary === 'browser' || action.secondary === 'browser') && (!privateOpen || (!!url && videoPrefs.privateBrowsing));
     const browserButton = { label: signInCopy.openInBrowser, accessibilityLabel: BROWSER_ACTION_ACCESSIBILITY_LABEL, onPress: () => openBrowser(router, { url }, 'replace') };
     return (
-      <Screen title={C.title} onBack={close}>
+      <Screen title={C.title} onBack={close} scroll contentStyle={{ flexGrow: 1, justifyContent: 'center' }}>
         <EmptyBlock
           icon="warning"
           error
@@ -1042,7 +1034,7 @@ function DownloadOptions({ url, holder, since, file, handoff, ticketSite, accoun
   const thumbUri = privateOpen ? null : photos.length ? (itemTiles.length === 1 ? itemTiles[0].preview : null) : info.thumbnail && /^https:\/\//i.test(info.thumbnail) ? info.thumbnail : null;
   const headImage =
     thumbUri && failedThumb !== thumbUri ? (
-      <Image source={{ uri: thumbUri }} style={styles.thumb} resizeMode="cover" onError={() => setFailedThumb(thumbUri)} accessibilityIgnoresInvertColors />
+      <Image source={{ uri: thumbUri }} style={narrow ? styles.thumbStacked : styles.thumb} resizeMode="cover" onError={() => setFailedThumb(thumbUri)} accessibilityIgnoresInvertColors />
     ) : null;
   const destBlock = (
     <>
@@ -1106,19 +1098,19 @@ function DownloadOptions({ url, holder, since, file, handoff, ticketSite, accoun
     const summary = single
       ? photoCopy.youllGetOne(photos[0].width, photos[0].height)
       : all ? photoCopy.youllGetItems(photoPicks.length, videoPicks.length) : photoCopy.youllGetSome(photoPicks.length);
-    const counted = [
-      `${photos.length} ${photos.length === 1 ? 'photo' : 'photos'}`,
-      videoItems.length > 0 ? `${videoItems.length} ${videoItems.length === 1 ? 'video' : 'videos'}` : null,
-    ];
-    const meta = [siteName, single ? null : counted.filter(Boolean).join(', ')].filter(Boolean).join(' · ');
+    const photoCount = addCopy.photoCount(photos.length);
+    const counted = videoItems.length > 0
+      ? addCopy.photoAndVideoCounts({ photos: photoCount, videos: addCopy.videoCount(videoItems.length) })
+      : photoCount;
+    const meta = [siteName, single ? null : counted].filter(Boolean).join(' · ');
     // Two tiles a row, one when large text leaves no room for two. A change of columns needs a new list.
     const columns = narrow ? 1 : 2;
     const listHeader = (
       <View style={styles.headerBlock}>
-        <View style={styles.head}>
+        <View style={[styles.head, narrow && styles.headStacked]}>
           {headImage}
-          <View style={styles.headText}>
-            <Text style={styles.title} numberOfLines={3}>{info.title || photoCopy.label}</Text>
+          <View style={narrow ? styles.headTextStacked : styles.headText}>
+            <Text style={styles.title} numberOfLines={narrow ? undefined : 3}>{info.title || photoCopy.label}</Text>
             {meta ? <Text style={styles.meta}>{meta}</Text> : null}
           </View>
         </View>
@@ -1128,7 +1120,7 @@ function DownloadOptions({ url, holder, since, file, handoff, ticketSite, accoun
           <Text style={styles.label}>{single ? photoCopy.label : all ? photoCopy.itemsLabel : photoCopy.listLabel}</Text>
         </View>
         {single ? (
-          <View style={styles.cards} accessibilityRole="radiogroup">
+          <View style={styles.cards} accessibilityRole="radiogroup" accessibilityLabel={photoCopy.label}>
             <RadioCard title={photoCopy.one(photos[0].width, photos[0].height)} icon="file-image" selected onPress={() => haptic('select')} />
           </View>
         ) : (
@@ -1151,7 +1143,7 @@ function DownloadOptions({ url, holder, since, file, handoff, ticketSite, accoun
       <View style={styles.footerBlock}>
         {single || itemCount > 0 ? null : <Text style={styles.meta} accessibilityLiveRegion="polite">{all ? photoCopy.pickOneItem : photoCopy.pickOne}</Text>}
         <TextField
-          label="File name"
+          label={addCopy.fileName}
           value={baseName}
           onChangeText={(t) => {
             setNameTouched(true);
@@ -1164,9 +1156,9 @@ function DownloadOptions({ url, holder, since, file, handoff, ticketSite, accoun
           // Only the extension: the numbered names are explained under the field, and a longer suffix got cut off beside a wrapped name.
           trailing={stackExt ? undefined : <Text style={styles.ext}>{dotExt(firstExt)}</Text>}
           error={nameError ?? undefined}
-          accessibilityLabel="File name"
+          accessibilityLabel={addCopy.fileName}
         />
-        {stackExt ? <Text style={styles.meta}>{`File extension: ${dotExt(firstExt)}`}</Text> : null}
+        {stackExt ? <Text style={styles.meta}>{addCopy.extension({ ext: dotExt(firstExt) })}</Text> : null}
         {single ? null : <Text style={styles.meta}>{all ? photoCopy.itemNamesHint : photoCopy.namesHint(firstExt)}</Text>}
         {all ? <Text style={styles.meta}>{photoCopy.allOneByOne(allQueueQuality(videoPrefs.streamQuality))}</Text> : null}
         {destBlock}
@@ -1174,7 +1166,7 @@ function DownloadOptions({ url, holder, since, file, handoff, ticketSite, accoun
       </View>
     );
     const actions = (
-      <View style={styles.footer}>
+      <View style={[styles.footer, !pinActions && styles.footerInline]}>
         <Text style={styles.footerSize} accessibilityLiveRegion="polite">{summary}</Text>
         <ButtonPair>
           <Button
@@ -1185,7 +1177,7 @@ function DownloadOptions({ url, holder, since, file, handoff, ticketSite, accoun
             disabled={adding || nameProblem !== null || itemCount === 0 || save.blocked}
             onPress={() => void download()}
           />
-          <Button label="Cancel" variant="secondary" size="lg" fullWidth disabled={adding} onPress={close} />
+          <Button label={addCopy.cancel} variant="secondary" size="lg" fullWidth disabled={adding} onPress={close} />
         </ButtonPair>
       </View>
     );
@@ -1234,7 +1226,9 @@ function DownloadOptions({ url, holder, since, file, handoff, ticketSite, accoun
   const mobileNote = mobileDataLine(onMeteredNetwork, settings.network.wifiOnly, shownPicked.estBytes, shownPicked.sizeExact);
   // Best quality is shown as the file it turns out to be ("Opus audio", "M4A audio", "Original audio (FLAC)").
   const shownFormat: AudioFormatPref = audioSource ? resolvedFormat(audioSource, audioFormat) : audioFormat;
-  const audioRate = mp3Mode ? (mp3Rate === 'variable' ? 'Variable' : `${mp3Rate} kbps`) : rung?.lossless ? 'Lossless' : audioSource?.kbps ? `${audioSource.kbps} kbps` : null;
+  const audioRate = mp3Mode
+    ? mp3Rate === 'variable' ? addCopy.mp3Variable : addCopy.bitrate({ rate: mp3Rate })
+    : rung?.lossless ? addCopy.lossless : audioSource?.kbps ? addCopy.bitrate({ rate: audioSource.kbps }) : null;
   const summary = youllGet({
     mode: activeMode,
     picked: shownPicked,
@@ -1246,7 +1240,7 @@ function DownloadOptions({ url, holder, since, file, handoff, ticketSite, accoun
   const meta = [siteName, info.durationSec ? clockText(info.durationSec) : null].filter(Boolean).join(' · ');
   const blocked = adding || doesntFit || nameProblem !== null || needsLanguage || save.blocked;
   const actions = (
-      <View style={styles.footer}>
+      <View style={[styles.footer, !pinActions && styles.footerInline]}>
         <Text style={styles.footerSize} accessibilityLiveRegion="polite">{!audioMode && picked.audio ? summary : `${C.youllGet} ${summary}`}</Text>
         {/* A batch of photos or a whole post goes through the playlist queue, which has its own list. A full phone still
             allows this: it downloads nothing. */}
@@ -1255,7 +1249,7 @@ function DownloadOptions({ url, holder, since, file, handoff, ticketSite, accoun
         )}
         <ButtonPair>
           <MorphButton label={C.download} morphed={(adding || startAfterRead) && !queuedAdd} disabled={blocked || ((adding || startAfterRead) && queuedAdd)} onPress={() => void download()} />
-          <Button label="Cancel" variant="secondary" size="lg" fullWidth disabled={adding} onPress={close} />
+          <Button label={addCopy.cancel} variant="secondary" size="lg" fullWidth disabled={adding} onPress={close} />
         </ButtonPair>
       </View>
   );
@@ -1263,10 +1257,10 @@ function DownloadOptions({ url, holder, since, file, handoff, ticketSite, accoun
     <Screen title={C.title} onBack={close} edges={['top', 'left', 'right', 'bottom']}>
       <View ref={kbRef} style={[styles.fill, { paddingBottom: kbInset }]}>
       <ScrollView style={styles.fill} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <View style={styles.head}>
+        <View style={[styles.head, narrow && styles.headStacked]}>
           {headImage}
-          <View style={styles.headText}>
-            <Text style={styles.title} numberOfLines={3}>{info.title || picked.label}</Text>
+          <View style={narrow ? styles.headTextStacked : styles.headText}>
+            <Text style={styles.title} numberOfLines={narrow ? undefined : 3}>{info.title || picked.label}</Text>
             {meta ? <Text style={styles.meta}>{meta}</Text> : null}
           </View>
         </View>
@@ -1308,7 +1302,7 @@ function DownloadOptions({ url, holder, since, file, handoff, ticketSite, accoun
         <View style={styles.labelRow}>
           <Text style={styles.label}>{audioMode ? (ladderMode ? audioCopy.sourceQuality : C.audio) : C.video}</Text>
         </View>
-        <View style={styles.cards} accessibilityRole="radiogroup">
+        <View style={styles.cards} accessibilityRole="radiogroup" accessibilityLabel={audioMode ? (ladderMode ? audioCopy.sourceQuality : C.audio) : C.video}>
           {audioMode && ladderMode
             ? ladder.map((r) => (
                 <RadioCard
@@ -1365,7 +1359,7 @@ function DownloadOptions({ url, holder, since, file, handoff, ticketSite, accoun
         ) : null}
 
         <TextField
-          label="File name"
+          label={addCopy.fileName}
           value={baseName}
           onChangeText={(t) => {
             setNameTouched(true);
@@ -1377,9 +1371,9 @@ function DownloadOptions({ url, holder, since, file, handoff, ticketSite, accoun
           minLines={1}
           trailing={stackExt ? undefined : <Text style={styles.ext}>{dotExt(outExtShown)}</Text>}
           error={nameError ?? undefined}
-          accessibilityLabel="File name"
+          accessibilityLabel={addCopy.fileName}
         />
-        {stackExt ? <Text style={styles.meta}>{`File extension: ${dotExt(outExtShown)}`}</Text> : null}
+        {stackExt ? <Text style={styles.meta}>{addCopy.extension({ ext: dotExt(outExtShown) })}</Text> : null}
         {destBlock}
 
         {mobileNote ? <Banner tone="info" title={mobileNote} /> : null}
@@ -1604,8 +1598,11 @@ const makeStyles = perTheme((c: ThemeColors) =>
     heading: { ...type.bodyStrong, fontSize: type.size.xl, color: c.text, textAlign: 'center' },
     loadingBar: { width: '70%' },
     head: { flexDirection: 'row', gap: spacing.md, alignItems: 'center' },
+    headStacked: { flexDirection: 'column', alignItems: 'flex-start' },
     thumb: { width: 96, height: 54, borderRadius: radius.sm, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border },
+    thumbStacked: { width: '100%', aspectRatio: 16 / 9, borderRadius: radius.md, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border },
     headText: { flex: 1, gap: spacing.xs },
+    headTextStacked: { alignSelf: 'stretch', gap: spacing.xs },
     title: { ...type.bodyStrong, fontSize: type.size.md, color: c.text },
     meta: { ...type.body, fontSize: type.size.sm, color: c.textMuted },
     labelRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
@@ -1614,6 +1611,7 @@ const makeStyles = perTheme((c: ThemeColors) =>
     cards: { gap: spacing.sm },
     ext: { ...type.mono, fontSize: type.size.lg, color: c.textMuted },
     footer: { padding: spacing.lg, gap: spacing.sm, borderTopWidth: 1, borderTopColor: c.border, backgroundColor: c.bg },
+    footerInline: { paddingHorizontal: 0, paddingBottom: 0, borderTopWidth: 0 },
     footerSize: { ...type.body, fontSize: type.size.sm, color: c.textMuted, textAlign: 'center' },
     subRow: { borderRadius: radius.md, overflow: 'hidden' },
     subRowContent: { paddingHorizontal: spacing.md },

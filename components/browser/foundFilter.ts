@@ -42,6 +42,25 @@ export type SelectedStream = FoundItem & {
 };
 
 /**
+ * The browser can already know an extensionless link's type when the user asks to save it.
+ * Use the current document's exact request only. A different query may name a different file.
+ */
+export function foundPlaylist(items: readonly FoundItem[], page: LivePage | null | undefined, url: string): FoundItem | undefined {
+  if (!page?.url || !/^https?:\/\//i.test(url)) return;
+  const address = documentOf(url);
+  let match: FoundItem | undefined;
+  for (const item of items) {
+    if (documentOf(item.url) !== address || documentOf(item.pageUrl) !== documentOf(page.url)) continue;
+    if (!!item.private !== !!page.private || (item.session ?? null) !== (page.session ?? null)) continue;
+    if (isInstaller(item)) return;
+    if (!item.stream || item.provisional) continue;
+    if (match && match.stream !== item.stream) return;
+    match = item;
+  }
+  return match;
+}
+
+/**
  * Opens the quality sheet on a stream with its own copy of the page's details: an advert or a timed refresh can replace
  * the page while the sheet is open. A stream handed over after its page was replaced takes no title from the new one.
  */
@@ -130,7 +149,7 @@ export function mergeFound(
       const installer = item.installer && !prev.installer;
       if (confirm || promote || shown || named || newType || explicit || installer || playerTitle !== prev.playerTitle || !!noReferer !== !!prev.noReferer || referer !== prev.referer || userAgent !== prev.userAgent || !sameUas) {
         const base = promote
-          ? { ...prev, url: item.url, kind: item.kind, ext: item.ext, stream: item.stream, mime: item.mime ?? prev.mime, source: item.source, name: foundStreamItemName(item) }
+          ? { ...prev, url: item.url, kind: item.kind, ext: item.ext, stream: item.stream, size: null, mime: item.mime ?? prev.mime, source: item.source, name: foundStreamItemName(item) }
           : shown
             ? { ...prev, source: item.source, width: item.width ?? prev.width, height: item.height ?? prev.height }
             : prev;
@@ -254,8 +273,9 @@ export function warnsInstaller(known: boolean | null | undefined, names: readonl
   return known === true || names.some((name) => !!name && isInstaller({ ext: null, name }));
 }
 
-export function streamTag(item: Pick<FoundItem, 'stream'>): 'HLS' | 'DASH' | null {
-  return item.stream === 'hls' ? 'HLS' : item.stream === 'dash' ? 'DASH' : null;
+export function streamTag(item: Pick<FoundItem, 'stream'>): 'HLS' | 'DASH' | 'Smooth' | null {
+  const { stream } = item;
+  return stream === 'hls' ? 'HLS' : stream === 'dash' ? 'DASH' : stream === 'smooth' ? 'Smooth' : null;
 }
 
 export function hlsParts(url: string): HlsParts | null {

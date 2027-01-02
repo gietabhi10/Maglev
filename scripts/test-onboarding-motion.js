@@ -62,9 +62,9 @@ check('nothing waits for an animation before the buttons work', !/animating|isAn
 
 const copy = read('constants/copy.ts');
 check('step 1 no longer says "Fast, simple torrents."', !/Fast, simple torrents\./.test(code) && !/Fast, simple torrents\./.test(copy));
-const m = copy.match(/export const onboarding = \{([\s\S]*?)\n\};/);
-const ob = m ? m[1] : '';
-check('onboarding copy lives in constants/copy.ts', !!m);
+const { onboarding } = require('../constants/copy.ts');
+const ob = JSON.stringify(onboarding);
+check('onboarding copy lives in constants/copy.ts', !!onboarding);
 check('promise names links and videos, not only torrents', /link/i.test(ob) && /video/i.test(ob));
 check('no hype words or exclamation marks in onboarding copy', !/!|seamless|powerful|blazing|effortless|supercharge|revolution|unleash/i.test(ob));
 
@@ -119,6 +119,7 @@ function restsAfterReduceMotion(file, pick, props) {
     'react/jsx-runtime': { jsx: element, jsxs: element, Fragment: 'Fragment' },
     'react-native': { Animated: { Value, timing, View: 'Animated.View' }, Easing: { linear: 0, bezier: () => 0 }, StyleSheet: { create: (s) => s }, ScrollView: 'ScrollView', Text: 'Text', View: 'View', useWindowDimensions: () => ({ height: 800 }) },
     '../ui/Screen': { MIN_PINNED_HEIGHT: 480 },
+    '../ui/useNarrowText': { useNarrowText: () => false },
     '../motion/useReduceMotion': { useReduceMotion: () => reduce },
     '../../context/ThemeContext': { useTheme: () => ({ colors: {} }) },
     '../../constants/theme': { motion: { duration: tokenMs }, spacing: {}, type: { size: {} } },

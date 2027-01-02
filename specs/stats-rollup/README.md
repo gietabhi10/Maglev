@@ -60,7 +60,7 @@ stateDiagram-v2
 | `RecordFinish` | `createRecorder().commit` → `store.commitPlan` (new): rows, day counts and baseline in one transaction. |
 | `SplitInsert`, `SplitDailyAndBase` | Today's `store.recordFinished`, then `addDaily`, then `baselineIO.save` (rejected). |
 | `FoldBegin`, `FoldCommit` | `store.foldOld`: one transaction per month, inside `store.serial`. |
-| `Export`, `Import` | `store.exportSection`, `store.importSection`. |
+| `Export`, `Import` | `store.exportSection`, `store.importSection`. A folded month already on the phone blocks incoming details in that month. Retained details, including those just restored, block an incoming folded summary for that month because the summary carries no download IDs. Daily totals merge independently. |
 | `Forget` | `recorder.forget` → `store.forget` (Forget history): on the recorder's queue, then `serial`; drops `latest` and pending counts. |
 | `Export` | One read transaction inside `serial`, so it never sees half a fold. |
 | `Crash`, `Restart`, `MonthPasses` | Android and the calendar do these. No Maglev code runs. |
@@ -73,3 +73,5 @@ stateDiagram-v2
 - **Moving the baseline from the kv store into the database.** It is a copy and then a delete, and running it twice is harmless; see the spec.
 - **Milestones, month parts and records.** They are written in the same transactions as the rows they come from.
 - **Ad-block counters.** They are plain day sums, written from memory once a minute. Losing up to a minute of counts when Android closes Maglev is accepted.
+
+`ForgetSheet.tla` covers the confirmation around forgetting history: while the operation runs the sheet cannot be dismissed, and either result is announced after it closes. It does not model the stored records themselves.

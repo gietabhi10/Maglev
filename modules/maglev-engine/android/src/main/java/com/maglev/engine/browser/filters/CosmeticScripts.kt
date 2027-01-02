@@ -126,6 +126,8 @@ object CosmeticScripts {
       return function (el) { return !!re && re.test(getComputedStyle(el, pseudo).getPropertyValue(prop)); };
     }
     function within(els, sel) {
+      // Anchor a single child selector to each matched element. Lists would need a scope per branch.
+      if (/^\s*>/.test(sel) && sel.indexOf(',') < 0) sel = ':scope ' + sel.trimStart();
       var out = [];
       for (var i = 0; i < els.length; i++) {
         try {
@@ -139,7 +141,10 @@ object CosmeticScripts {
       var els = null, ops = f.selector || [];
       for (var i = 0; i < ops.length; i++) {
         var t = ops[i].type, a = ops[i].arg;
-        if (t === 'css-selector') {
+        if (t === 'matches-path') {
+          if (!ops[i].test) ops[i].test = textTest(a);
+          if (!ops[i].test(location.pathname + location.search)) return [];
+        } else if (t === 'css-selector') {
           try {
             els = els === null ? Array.prototype.slice.call(document.querySelectorAll(a)) : within(els, a);
           } catch (e) { return []; }
@@ -161,10 +166,6 @@ object CosmeticScripts {
           if (!ops[i].test) ops[i].test = elementTest(t, a);
           els = els.filter(ops[i].test);
         } else if (t === 'min-text-length') els = els.filter(function (e) { return (e.textContent || '').length >= +a; });
-        else if (t === 'matches-path') {
-          if (!ops[i].test) ops[i].test = textTest(a);
-          if (!ops[i].test(location.pathname + location.search)) return [];
-        }
         else if (t === 'upward') {
           var n = /^\d+$/.test(a) ? +a : 0, up = [];
           for (var k = 0; k < els.length; k++) {
@@ -225,9 +226,18 @@ object CosmeticScripts {
       pTimer = 0;
       pIdle = 0;
       var t0 = Date.now();
-      for (var i = 0; i < procs.length; i++) {
-        try { apply(procs[i], find(procs[i])); } catch (e) {}
+      // Keep outstanding page records. Our own class and element removals must not start another pass.
+      if (watcher && watcher.takeRecords) {
+        var pending = watcher.takeRecords();
+        if (pending.length) changed(pending);
       }
+      if (watcher) watcher.disconnect();
+      try {
+        // A later selector can depend on what the previous one removed.
+        for (var i = 0; i < procs.length; i++) {
+          try { apply(procs[i], find(procs[i])); } catch (e) {}
+        }
+      } finally { if (watcher) observe(); }
       var spent = Date.now() - t0;
       if (spent > 40) gap = Math.min(gap * 2, 4000);
     }
@@ -241,16 +251,29 @@ object CosmeticScripts {
     }
 
     if (r.generichide && !procs.length) return;
-    function observe() {
-      var root = document.documentElement;
-      if (!root) return false;
-      new MutationObserver(function (list) {
+    var watcher;
+    function changed(list) {
         if (!r.generichide) {
+          var roots;
           for (var i = 0; i < list.length; i++) {
             var m = list[i];
             if (m.type === 'attributes') { note(m.target); }
-            else for (var j = 0; j < m.addedNodes.length; j++) scan(m.addedNodes[j]);
+            else for (var j = 0; j < m.addedNodes.length; j++) {
+              var added = m.addedNodes[j];
+              if (added.nodeType !== 1) continue;
+              if (!roots) roots = new Set();
+              roots.add(added);
+            }
           }
+          // A parent and its new children can arrive in either order. Use the final tree so moved nodes
+          // still get scanned. Very deep nesting falls back to an extra scan instead of an unbounded walk.
+          if (roots) roots.forEach(function (el) {
+            var parent = el.parentNode;
+            for (var depth = 0; parent && depth < 32; depth++, parent = parent.parentNode) {
+              if (roots.has(parent)) return;
+            }
+            scan(el);
+          });
           later();
         }
         for (var k = 0; procs.length && k < list.length; k++) {
@@ -260,7 +283,12 @@ object CosmeticScripts {
             break;
           }
         }
-      }).observe(root, { childList: true, subtree: true, attributes: true, attributeOldValue: procs.length > 0, attributeFilter: ['class', 'id'] });
+    }
+    function observe() {
+      var root = document.documentElement;
+      if (!root) return false;
+      if (!watcher) watcher = new MutationObserver(changed);
+      watcher.observe(root, { childList: true, subtree: true, attributes: true, attributeOldValue: procs.length > 0, attributeFilter: ['class', 'id'] });
       return true;
     }
     // At once only when the page is parsed: before that there is little to find, and a phone has the most to do.

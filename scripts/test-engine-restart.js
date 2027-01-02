@@ -481,6 +481,7 @@ globalThis.__fake = { Platform: { OS: 'android' }, native };
     const b = await fresh();
     const files = [{ index: 2, path: 'Original folder/a.bin' }];
     const selection = { transferInstance: 'original', files };
+    const replacement = { ...selection, outputFolder: '/storage/original' };
     native.removeFiles = async (id, entries, token) => {
       calls.push({ m: 'removeFiles', id, entries, token });
       return running ? { ok: true, freed_bytes: 1 } : { ok: false, code: 'NOT_INITIALIZED' };
@@ -492,17 +493,20 @@ globalThis.__fake = { Platform: { OS: 'android' }, native };
     check('the file actions require the selected instance before native',
       !(await b.removeFiles('same-id', files)).ok &&
       !(await b.resolveFiles('same-id', 'stop', [2], '')).ok &&
+      !(await b.resolveFiles('same-id', 'replace_mismatch', [2], '', selection)).ok &&
       count('removeFiles') === 0 && count('resolveFiles') === 0);
     running = false;
     const refused = await b.removeFiles('same-id', files, 'original');
     const refusedStop = await b.resolveFiles('same-id', 'stop', [2], '', selection);
+    const refusedReplace = await b.resolveFiles('same-id', 'replace_mismatch', [2], '', replacement);
     const sentRemove = calls.find((call) => call.m === 'removeFiles');
-    const sentStop = calls.find((call) => call.m === 'resolveFiles');
+    const sentStop = calls.find((call) => call.m === 'resolveFiles' && call.action === 'stop');
+    const sentReplace = calls.find((call) => call.m === 'resolveFiles' && call.action === 'replace_mismatch');
     check('confirmed file actions forward the original values and never restart or replay',
-      refused.code === 'NOT_INITIALIZED' && refusedStop.code === 'NOT_INITIALIZED' &&
-      count('removeFiles') === 1 && count('resolveFiles') === 1 && inits().length === 0 &&
+      refused.code === 'NOT_INITIALIZED' && refusedStop.code === 'NOT_INITIALIZED' && refusedReplace.code === 'NOT_INITIALIZED' &&
+      count('removeFiles') === 1 && count('resolveFiles') === 2 && inits().length === 0 &&
       sentRemove?.token === 'original' && JSON.stringify(sentRemove.entries) === JSON.stringify(files) &&
-      sentStop?.proof === JSON.stringify(selection));
+      sentStop?.proof === JSON.stringify(selection) && sentReplace?.proof === JSON.stringify(replacement));
     check('ordinary file recovery still restarts and sends explicit null selection',
       (await b.resolveFiles('same-id', 'again', [2], '')).ok &&
       inits().length === 1 && calls.filter((call) => call.m === 'resolveFiles').at(-1).proof === 'null');
@@ -678,6 +682,9 @@ globalThis.__fake = { Platform: { OS: 'android' }, native };
     fnBody(host, 'fun <T> admitting(').includes('News.admitting(c, block)'));
   const news = fs.readFileSync(path.join(dir, 'news/News.kt'), 'utf8');
   const newsNotifications = fs.readFileSync(path.join(dir, 'news/NewsNotifications.kt'), 'utf8');
+  ok('reminder channel refreshes its localized name on existing installs',
+    /nm\.getNotificationChannel\(CHANNEL\)\?\.name != channelName/.test(newsNotifications) &&
+    /NotificationChannel\(CHANNEL, channelName,/.test(newsNotifications));
   ok('work starts and the final notify call share the handoff gate',
     /fun <T> admitting\(block: \(\) -> T\): T = track\(\{ synchronized\(handoffLock\) \{ enter\(\) \} \}, block\)/.test(news) &&
     /return synchronized\(handoffLock\) \{\s*synchronized\(activityLock\) \{\s*if \(!stillIdle\(token\)\) return false\s*notifying = true\s*\}\s*try \{\s*notify\(\)/.test(news) &&
@@ -771,7 +778,7 @@ globalThis.__fake = { Platform: { OS: 'android' }, native };
         if (name === 'TakeOverDownload' && /val res = admitting \{\s*copying\.startRows\(transferTargets\(id, download = true\) \+ copyTargets\(folder, tree\.toString\(\)\)\) \{\s*call \{\s*$/.test(before)) continue;
         if (name === 'ResolveFiles' && firstCallIn(resolveOwned, m) &&
             (host.match(/\bresolveFilesOwned\(/g) ?? []).length === 2 &&
-            /return admitting \{\s*copying\.startRows\(transferTargets\(id\) \+ extra\) \{ resolveFilesOwned\(id, action, indices, dir, selectionJson\) \} \?: cleanupBusy\(\)/.test(resolveFiles)) continue;
+            /return admitting \{\s*val targets = transferTargets\(id\) \+ extra\s*val resolve = \{ resolveFilesOwned\(id, action, indices, dir, selectionJson\) \}\s*if \(action != "replace_mismatch"\) return@admitting copying\.startRows\(targets, resolve\) \?: cleanupBusy\(\)[\s\S]*?val lease = copying\.reserveCleanup\(null, targets\) \?: return@admitting cleanupBusy\(\)\s*try \{\s*resolve\(\)\s*\} finally \{\s*copying\.finishCleanup\(lease\)/.test(resolveFiles)) continue;
         if (name === 'ResolveExistingDownload' && firstCallIn(guardedResolveExisting, m)) continue;
         if (name === 'RefreshDownloadUrl' &&
             (/val res = admitting \{\s*withDownloadStart\(id\) \{ call \{\s*$/.test(before) ||
@@ -790,7 +797,7 @@ globalThis.__fake = { Platform: { OS: 'android' }, native };
             m.index >= host.indexOf(setHealth) && m.index < host.indexOf(setHealth) + setHealth.length) continue;
         if (name === 'ResumeRestoredDownload' && firstCallIn(guardedRestored, m)) continue;
         if (name === 'ResumeDownload' && /return admitting \{\s*withDownloadStart\(id\) \{ clearedFirst\(key\) \{ call \{ NativeCore\.nativeResumeDownload\(id\) \} \} \}/.test(resumeDownload) && firstCallIn(resumeDownload, m)) continue;
-        if (name === 'MoveStorage' && /val res = admitting \{\s*copying\.startRows\(transferTargets\(id\) \+ copyTargets\(dest\)\) \{ call \{ NativeCore\.nativeMoveStorage\(id, dest\) \} \}\s*\?: cleanupBusy\(\)/.test(move) && firstCallIn(move, m)) continue;
+        if (name === 'MoveStorage' && /val res = admitting \{\s*copying\.startRows\(transferTargets\(id\) \+ copyTargets\(dest\)\) \{\s*val moved = call \{ NativeCore\.nativeMoveStorage\(id, dest, savedElsewhere\(id\)\) \}[\s\S]*?\}\s*\?: cleanupBusy\(\)/.test(move) && firstCallIn(move, m)) continue;
         if (name === 'Recheck' && /= admitting \{\s*withTorrentStart\(id\) \{\s*stagedImportBusy\(id, userRecheck = true\) \?: call \{ NativeCore\.nativeRecheck\(id, true\) \}/.test(recheck) && firstCallIn(recheck, m)) continue;
         if (name === 'Resume' && /return admitting \{\s*withTorrentStart\(id\) \{\s*freedAtStopRefusal\(id\) \?: clearedFirst\(key\) \{ call \{ NativeCore\.nativeResume\(id\) \} \}\s*\}\s*\}/.test(resumeTorrent) && firstCallIn(resumeTorrent, m)) continue;
         if (name === 'DownloadAgain' && firstCallIn(guardedAgain, m)) continue;

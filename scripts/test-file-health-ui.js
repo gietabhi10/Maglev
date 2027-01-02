@@ -17,6 +17,11 @@ async function main() {
   const m = await import('../components/detail/fileHealthMachine.ts');
   const { buildMagnet } = await import('../components/detail/magnet.ts');
   const adm = await import('../utils/admission.ts');
+  const { existingAnswerOutcome } = await import('../components/detail/existingAnswerOutcome.ts');
+  check('rejected existing-file answers become a recoverable failure', await existingAnswerOutcome(async () => { throw new Error('offline'); }, 'continue', true) === 'failed');
+  check('refused existing-file answers become a recoverable failure', await existingAnswerOutcome(async () => ({ ok: false }), 'continue', true) === 'failed');
+  check('keeping another app’s file produces the closing notice', await existingAnswerOutcome(async () => ({ ok: true }), 'keep', false) === 'kept');
+  check('keeping our own file needs no closing notice', await existingAnswerOutcome(async () => ({ ok: true }), 'keep', true) === 'answered');
 
   const step = (state, event) => {
     const r = m.fileHealthStep(state, event);
@@ -115,6 +120,8 @@ async function main() {
   check('storage_full copy and actions', full.title === 'Storage full.' && full.buttons.map((b) => b.label).join('|') === 'Free up space|Move');
   const gone = m.healthBannerFor('storage_unavailable');
   check('storage_unavailable copy and actions', gone.title === "The SD card isn't there." && gone.buttons.map((b) => b.label).join('|') === 'Move');
+  const detail = require('node:fs').readFileSync('app/torrent/[id].tsx', 'utf8');
+  check('no-peers Remove opens the removal confirmation', /case 'remove':\s*askDelete\(\)/.test(detail) && /onDelete=\{\(\) => \{[\s\S]*?askDelete\(\)/.test(detail));
   const np = m.healthBannerFor('no_peers');
   check('no_peers copy and actions', np.title === 'No one is sharing this yet' && np.buttons.map((b) => b.label).join('|') === 'Keep trying|Remove');
   check('no banner for the file tags or null here', m.healthBannerFor('files_missing') === null && m.healthBannerFor(null) === null);
@@ -141,6 +148,7 @@ async function main() {
   check('foreign dialog says not to pick the folder with the old files', /Pick a different folder, not the one that holds the old files/.test(fd.body), fd.body);
   check('a second folder answer says the torrent already has one', m.resolveErrorCopy('INVALID_STATE', m.ALREADY_HAS_FOLDER) === 'This torrent already has a folder.' && m.resolveErrorCopy('INVALID_STATE', 'busy') === 'Wait until the move or check finishes.');
   const md = m.folderChoiceDialog(missing);
+  check('missing dialog has the general title, the banner counts', md.title === 'Some files were deleted outside Maglev.', md.title);
   check('missing dialog keeps Use same folder and Pick a folder', md.buttons.map((b) => b.label).join('|') === 'Use same folder|Pick a folder', JSON.stringify(md.buttons));
   const lb = m.fileHealthBanner(foreign, 'longer');
   check('longer-file hold: its own title, Pick a folder only', lb.title === 'A file with the same name is already here and is bigger than this one.' && lb.buttons.map((b) => b.label).join('|') === 'Pick a folder', JSON.stringify(lb));
@@ -159,7 +167,16 @@ async function main() {
   const mismatch = { kind: 'mismatch', indices: [] };
   row('idle + files_mismatch needs a choice', idle, { type: 'SYNC', health: 'files_mismatch', missing: [] }, 'mismatch', []);
   row('mismatch + Skip them calls skip_mismatch', mismatch, { type: 'SKIP_MISMATCH' }, 'working', [{ type: 'call', action: 'skip_mismatch', indices: [], dir: '' }]);
-  row('mismatch + Replace calls replace_mismatch', mismatch, { type: 'REPLACE_MISMATCH' }, 'working', [{ type: 'call', action: 'replace_mismatch', indices: [], dir: '' }]);
+  const replaceTarget = { ...target, outputFolder: '/storage/original' };
+  row('mismatch + Replace carries the displayed instance, folder and file list', mismatch,
+    { type: 'REPLACE_MISMATCH', target: replaceTarget }, 'working', [
+      { type: 'call', action: 'replace_mismatch', indices: [2, 5], dir: '', target: replaceTarget },
+    ]);
+  row('mismatch + Replace with incomplete display cannot dispatch', mismatch,
+    { type: 'REPLACE_MISMATCH', target: null }, 'mismatch', [{ type: 'haptic', style: 'warning' }]);
+  check('the torrent page captures the same files whose names are shown',
+    /captureFileSelection\(snap, detailFiles \?\? \[\], snap\?\.mismatchFiles \?\? \[\]\)/.test(page) &&
+    /case 'replace':\s*replaceMismatches\(\)/.test(page) && /id === 'replace'\) replaceMismatches\(\)/.test(page));
   row('mismatch + New folder opens the picker', mismatch, { type: 'PICK_FOLDER' }, 'picking', [{ type: 'pickFolder' }]);
   row('mismatch + AGAIN does nothing', mismatch, { type: 'AGAIN' }, 'mismatch', []);
   const mPick = { kind: 'picking', indices: [], back: 'mismatch', action: 'folder' };

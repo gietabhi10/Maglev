@@ -22,7 +22,16 @@ export type { AudioFormatPref, AudioQualityPref, Mp3BitratePref } from '../audio
 /** The address of the one list Maglev used before 1.4 (StevenBlack). Read only to move old settings over. */
 export const DEFAULT_BLOCKLIST_URL = STEVENBLACK_URL;
 
+export type ToolbarShortcut = 'back' | 'forward' | 'home' | 'newTab' | 'found';
+export const TOOLBAR_SHORTCUTS: readonly ToolbarShortcut[] = ['back', 'forward', 'home', 'newTab', 'found'];
+
+export type LinkBehaviour = 'current' | 'new' | 'ask';
+
 export interface BrowserPrefs {
+  /** What tapping a link does. Long-press options are unaffected. */
+  linkBehaviour: LinkBehaviour;
+  toolbarPosition: 'top' | 'bottom';
+  toolbarShortcut: ToolbarShortcut;
   adBlock: boolean;
   /** Allowed sites: "Blocking on this site" is off on these (and their subdomains), without `www.`. */
   allowAdsHosts: string[];
@@ -92,8 +101,8 @@ export interface BrowserPrefs {
   /** Page text size in percent. Always one of the values `normalizeTextZoom` returns. */
   browserTextZoom: number;
   /**
-   * Private browsing: no history written or suggested, tabs kept in memory only, and cookies of the sites visited
-   * wiped when the browser is left (utils/browser/privateSession.ts). UI only; never reaches the engine.
+   * Private tabs stay in memory and skip history and suggestions. Android isolates their WebView profile
+   * or clears the shared jar when the final private view closes.
    */
   privateBrowsing: boolean;
   /**
@@ -198,6 +207,9 @@ const KEY = 'maglev.browser.prefs.v1';
 
 export function defaultBrowserPrefs(): BrowserPrefs {
   return {
+    linkBehaviour: 'current',
+    toolbarPosition: 'top',
+    toolbarShortcut: 'newTab',
     adBlock: true,
     allowAdsHosts: [],
     crossSiteAllowHosts: [],
@@ -299,6 +311,9 @@ export function normalizeBrowserPrefs(raw: unknown): BrowserPrefs {
   // Saved by 1.3 or older: a plain preset id with no list. That value stays valid as it is.
   const customEngines = normalizeCustomEngines(o.customEngines);
   return {
+    linkBehaviour: o.linkBehaviour === 'new' || o.linkBehaviour === 'ask' ? o.linkBehaviour : 'current',
+    toolbarPosition: o.toolbarPosition === 'bottom' ? 'bottom' : 'top',
+    toolbarShortcut: TOOLBAR_SHORTCUTS.includes(o.toolbarShortcut as ToolbarShortcut) ? o.toolbarShortcut as ToolbarShortcut : 'newTab',
     adBlock: o.adBlock !== false,
     // Sites allowed to show ads before 1.4 are Allowed sites now: the same list, the same matching.
     allowAdsHosts: [...new Set(strings(o.allowAdsHosts).map((h) => h.toLowerCase()))],

@@ -5,6 +5,7 @@ import android.util.Log
 import com.maglev.engine.CodecProbe
 import com.maglev.engine.EngineHost
 import com.maglev.engine.NativeCore
+import com.maglev.engine.browser.WebViewSupport
 import com.maglev.engine.service.BackgroundStart
 import com.maglev.engine.service.MaglevTorrentService
 import com.maglev.engine.share.ShareClassify
@@ -574,7 +575,9 @@ object PlaylistQueue {
                 if (again.isEmpty()) return@synchronized false
                 for (x in again) {
                     x.put("result", "waiting")
-                    x.remove("accountRetrySite")
+                    if (!withAccount || QueueRetryRules.accountHint(x.optString("url"), x.optString("accountRetrySite")) == null) {
+                        x.remove("accountRetrySite")
+                    }
                     x.remove("code"); x.remove("site"); x.remove("source")
                 }
                 if (list.none { it.optString("result") == "listStopped" }) {
@@ -1145,7 +1148,7 @@ object PlaylistQueue {
         Json.list(snap["downloads"]).any { it["paused_by"] == "storage_full" }
 
     private fun isRunning(c: Context, qid: String): Boolean =
-        VideoWork.load(c, qid)?.optString("state") == "running"
+        VideoWork.isRunning(c, qid)
 
     /** Find the interrupted add by mark or torrent hash. Old playlists may have only a page. */
     internal fun findAdd(q: JSONObject, e: JSONObject, snap: Map<String, Any?>): String? {
@@ -1297,7 +1300,7 @@ object PlaylistQueue {
             val number = if (batch) (0 until total).count { list.getJSONObject(it).optString("result") in FINAL } + 1 else at + 1
             // Under the lock Stop takes, and only while the queue runs, so progress never covers the result notice.
             synchronized(addLock) {
-                if (VideoWork.load(c, qid)?.optString("state") == "running") VideoNotices.queueProgress(c, qid, number, total)
+                if (VideoWork.isRunning(c, qid)) VideoNotices.queueProgress(c, qid, number, total)
             }
             try {
                 runEntry(c, q, e, iterSnap)
@@ -1730,14 +1733,21 @@ object PlaylistQueue {
         val eid = e.getString("id")
         if (e.optString("result") == "adding" && adoptByMark(c, qid, eid, iterSnap)) return
         if (!isRunning(c, qid)) return
-        val probe = EngineHost.probeStream(url, emptyMap(), PROBE_MS)
+        // Pasted links have no player frame. A regular HTTPS batch can use the WebView's
+        // default User-Agent to match playback without borrowing the browser's session.
+        val playback = if (q.optBoolean("batch") && !q.optBoolean("noSession") && !q.optBoolean("noSite") && LinkSignIn.isHttps(url)) {
+            mapOf("headers" to mapOf("User-Agent" to WebViewSupport.userAgent(c)))
+        } else emptyMap()
+        val probe = EngineHost.probeStream(url, playback, PROBE_MS)
         if (probe["ok"] != true) {
             val code = when (val raw = probe["code"] as? String) {
                 "STREAM_PROTECTED" -> VideoSites.PROTECTED
                 "STREAM_UNSUPPORTED" -> "SITE_NO_FORMAT"
                 else -> raw
             }
-            update(c, qid, eid, settled = true) { _, y -> y.put("result", BatchRules.resultFor(code)).put("code", BatchRules.failureCode(code)) }
+            update(c, qid, eid, settled = true) { _, y ->
+                y.put("result", BatchRules.resultFor(code)).put("code", BatchRules.probeFailureCode(code, (probe["http_status"] as? Number)?.toInt()))
+            }
             return
         }
         val quality = q.optString("quality", "720p")
@@ -1749,7 +1759,10 @@ object PlaylistQueue {
         }
         if (!claimLink(c, qid, eid)) return
         val opts = LinkedHashMap<String, Any?>(batchExtra(q, qid, eid))
+        opts.putAll(playback)
+        if (q.optBoolean("noSite")) opts["stats"] = mapOf("noSite" to true)
         folderOf(q)?.let { opts["folder"] = it }
+        opts.putAll(playlistExtra(q, e))
         // A sound row is saved as an `.m4a`: the engine copies the sound out of the saved stream.
         if (sound) {
             opts["extractAudio"] = true
@@ -1825,8 +1838,7 @@ object PlaylistQueue {
         val token = VideoSites.newHolder()
         val timeout = AtomicBoolean()
         synchronized(addLock) {
-            val live = VideoWork.load(c, qid)
-            if (live == null || live.optString("state") != "running" || live.optString("cleanupRun") != run ||
+            if (!VideoWork.matchesEntry(c, qid, eid, run, "waiting") ||
                 EngineHost.videoHeld(c, qid) || !VideoJobs.readSlots.acquire(token, budget)) return
             VideoSites.reserve(token)
             val generation = SignInFiles.readCacheGeneration()
@@ -1834,7 +1846,7 @@ object PlaylistQueue {
             val result = reader.submit<Result<VideoSites.Answer>> {
                 val limit = timer.schedule({ timeout.set(true); VideoSites.cancel(token) }, ENTRY_LIMIT_MS, TimeUnit.MILLISECONDS)
                 try {
-                    runCatching { VideoSites.read(c, url, token, signIn = mode, queueId = qid, accountRetrySite = site) }
+                    runCatching { VideoSites.read(c, url, token, signIn = mode, queueId = qid, accountRetrySite = site, playlistEntry = true) }
                 } finally {
                     limit.cancel(false)
                     VideoJobs.readSlots.release(token)
@@ -1892,10 +1904,14 @@ object PlaylistQueue {
         if (pending == null) {
             if (ahead != null) discardAhead()
             budget = VideoJobs.readLimit()
-            while (!VideoJobs.readSlots.acquire(holder, budget)) {
+            var refreshAt = android.os.SystemClock.elapsedRealtime() + 10_000
+            while (!VideoJobs.readSlots.awaitAvailable(holder, budget)) {
                 if (!isRunning(c, qid) || EngineHost.videoHeld(c, qid)) return
-                Thread.sleep(250)
-                budget = VideoJobs.readLimit()
+                val now = android.os.SystemClock.elapsedRealtime()
+                if (now >= refreshAt) {
+                    budget = VideoJobs.readLimit()
+                    refreshAt = now + 10_000
+                }
             }
         }
         synchronized(addLock) {
@@ -1925,7 +1941,8 @@ object PlaylistQueue {
                 if (answer.signIn.used && (pending.generation != SignInFiles.readCacheGeneration() ||
                     !SignInGrants.allows(c, answer.signIn.site, Need.Grant(qid, grantOnly = e.has("accountRetrySite"))))) return
             } ?: VideoSites.read(c, readUrl, holder, failedCopy, null, q.optString("signIn", VideoSites.SIGN_IN_AUTO), qid,
-                privateRead = q.optBoolean("noSite"), accountRetrySite = e.optString("accountRetrySite").ifEmpty { null })
+                privateRead = q.optBoolean("noSite"), accountRetrySite = e.optString("accountRetrySite").ifEmpty { null },
+                playlistEntry = !batch && !e.has("kind"))
         } catch (x: VideoSites.VideoSitesException) {
             if (pending != null && !VideoSites.routeMatches(pending.routeId)) return
             // The probe sends a link that names a file here only when that file is JSON or a script ([ReaderSites.afterCheck]).
@@ -1946,7 +1963,7 @@ object PlaylistQueue {
             }
             null
         } finally {
-            if (pending != null) ahead = null
+            if (pending != null) synchronized(addLock) { if (ahead === pending) ahead = null }
             limit?.cancel(false)
             VideoJobs.readSlots.release(holder)
             currentHolder = null
@@ -1954,6 +1971,8 @@ object PlaylistQueue {
         }
         if (nothing) instead?.invoke()
         if (read == null) return
+        // A prefetched entry has released its reader. Start the next one while we prepare this add.
+        if (pending != null) readAhead(c, q, e, VideoJobs.readLimit(), iterSnap)
         // A private save remembers that you let your account read it: its later fresh links may then use it too.
         val hidden = q.optBoolean("noSite", false)
         val site = q.optString("usedSite").takeIf { it.isNotEmpty() }
@@ -2021,7 +2040,10 @@ object PlaylistQueue {
         )
         if (!marked) return
         // The picture is fetched before the lock Stop takes, so a slow thumbnail never delays a Stop.
-        val cover = if (!hidden && audio?.wantsCover == true) CoverFetch.fetch(c, info.thumbnail) else null
+        val cover = if (!hidden && audio?.wantsCover == true) {
+            val publicQueue = qid.takeIf { !read.signIn.used && !read.keepsCookies && site == null }
+            CoverFetch.pending(c, info.thumbnail, publicQueue, read.routeId)
+        } else null
         // A playlist's video carries the mark too, so a restart at `adding` finds this add and never another copy.
         val extra = linkedMapOf<String, Any?>("origin" to BatchRules.mark(qid, eid)) + playlistExtra(q, e)
         val folder = folderOf(q)
@@ -2033,6 +2055,13 @@ object PlaylistQueue {
             // A video of a post's photos and videos (All) is named by the title the screen gave it, with its place in the post,
             // like its photos. A batch's title is only the review row's label, so a batch video keeps the name its read gives.
             val named = if (!batch && e.optString("kind") == "video") e.optString("title").ifEmpty { null } else null
+            val probe = VideoStreams.probe(audio, option) {
+                synchronized(addLock) {
+                    if (!VideoWork.matchesEntry(c, qid, eid, q.optString("cleanupRun"), "adding") ||
+                        EngineHost.videoAddHeld(c, qid)) return
+                    if (!VideoSites.routeMatches(read.routeId)) return
+                }
+            }
             full = commit(c, qid, eid, snap = claimSnap) { fresh ->
                 if (postVideo != null) {
                     // Video may have saved this item since the earlier snapshot, under this same lock.
@@ -2045,11 +2074,12 @@ object PlaylistQueue {
                 val add = extra + mediaAddOptions(fresh)
                 if (!VideoSites.routeMatches(read.routeId)) return@commit null
                 val res: Map<String, Any?> = if (audio != null) {
-                    AudioAdd.add(info, audio, url, folder, cover, tag, add + trackExtra(q, info, e), noSite = hidden, account = account)
+                    AudioAdd.add(info, audio, url, folder, cover?.path, tag, add + trackExtra(q, info, e), noSite = hidden, account = account, probe = probe)
                 } else {
                     val row = option!!
-                    if (row.stream != null) VideoStreams.add(info, row, url, folder, add, batch = tag, noSite = hidden, account = account) else EngineHost.addDownload(row.video.url, VideoSiteInfo.addOptions(info, row, url, folder, tag, named = named, noSite = hidden, account = account) + add)
+                    if (row.stream != null) VideoStreams.add(info, row, url, folder, add, batch = tag, noSite = hidden, account = account, probe = probe) else EngineHost.addDownload(row.video.url, VideoSiteInfo.addOptions(info, row, url, folder, tag, named = named, noSite = hidden, account = account) + add)
                 }
+                cover?.added(c, res)
                 val checked = if (postVideo != null && res["code"] == "DUPLICATE") {
                     postVideo.checkedAdd(res, Json.list(duplicateSnap["downloads"]), option?.video?.url)
                 } else res
@@ -2057,7 +2087,7 @@ object PlaylistQueue {
                 checked
             }
         } finally {
-            CoverFetch.delete(c, cover)
+            cover?.close()
         }
         if (full == true) storageFull(c, qid) else retakeFailed(c, qid, eid, answer, duplicateSnap)
     }
@@ -2256,6 +2286,16 @@ object PlaylistQueue {
                 if (result["ok"] == true) {
                     removed.add(eid)
                     break
+                }
+                // Android can refuse deletion of a particular file. Retire only the same
+                // transfer and report incomplete cleanup. Revoked all-files access must wait.
+                if (withFiles && !torrent && result["code"] == "PERMISSION") {
+                    val kept = remove(target, false, false, instance)
+                    if (kept["ok"] == true || kept["code"] in setOf("NOT_FOUND", "STALE_TRANSFER") ||
+                        (kept["details"] as? Map<*, *>)?.get("row_removed") == true) {
+                        unconfirmed.add(eid)
+                        break
+                    }
                 }
                 if (attempt < 2) retryDelay()
             }
@@ -2564,9 +2604,8 @@ internal object BatchRules {
     fun failureCode(code: String?): String = code ?: VideoSites.FAILED
 
     /**
-     * The code a file or link entry failed with when its probe (`runFile`) fails, so the list can say what went wrong
-     * ("Can't reach this site", "This page doesn't exist"). A 404 or 410 becomes `HTTP_404`. Only that path uses it: a
-     * failed video read keeps `failureCode`.
+     * The file and stream probes keep the reason a link failed, so the list can say what went wrong
+     * ("Can't reach this site", "This page doesn't exist"). A 404 or 410 becomes `HTTP_404`. A failed video read keeps `failureCode`.
      */
     fun probeFailureCode(code: String?, httpStatus: Int?): String =
         if (code == "HTTP_STATUS" && (httpStatus == 404 || httpStatus == 410)) "HTTP_404" else failureCode(code)

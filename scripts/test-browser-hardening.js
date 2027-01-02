@@ -241,7 +241,7 @@ check('kotlin: $removeparam cleans every top-level load the view starts, before 
     // Right after a cold start the lists may still be loading: the load waits for them off the main thread.
     /if \(cleanable\(url\) && !FilterStore\.ready\(\)\) \{[\s\S]*?FilterStore\.awaitPage\(context\)[\s\S]*?token == startToken/.test(start[0]) &&
     /httpsTryFor\(url\)/.test(begin[0]) &&
-    /val clean = withoutTracking\(url\)[\s\S]*?httpsTryFor\(clean\)/.test(follow[0]) &&
+    /openAllowedWeb\(url\)/.test(follow[0]) &&
     /private fun withoutTracking\(url: String\): String = if \(cleanable\(url\)\) FilterStore\.rewriteUrl\(url, url\) \?: url else url/.test(view) &&
     /val clean = FilterStore\.rewriteUrl\(url, url\)/.test(view);
 })());
@@ -351,7 +351,8 @@ check('Found list: two messages with a button are both told, and a Retry only as
 })());
 check('notices: one that waits its turn never replaces another still in its time', /\(held \|\| noticeQueue\.current\.length > 0 \|\| \(next\.wait && left > 0\)\)/.test(read('context/EngineContext.tsx')));
 check('screen: the hint shows once per page and ends with the tray or a timer', /foundHintDue\(foundCount, data\.hint, trayOpen, pageLoading\)/.test(screen) && /const pageLoading = page\?\.loading === true/.test(screen) && /FOUND_HINT_MS/.test(screen) && /d\.hint = 'idle'/.test(screen));
-check('screen: the note follows live settings and stays silent while a page is covered', /const note = pageCovered \? null : foundNote\(prefs\)/.test(screen) && /const hintShown = note === 'shown' && /.test(screen) && /if \(!note \|\| !hasPage \|\| !foundHintDue\(/.test(screen) && /\}, \[note, showPages, hasPage, foundCount, data\.hint/.test(screen));
+check('screen: the note follows live settings and stays silent while a page is covered', /const note = pageCovered \? null : foundNote\(\{ \.\.\.prefs, showFilesButton: prefs\.showFilesButton \|\| prefs\.toolbarShortcut === 'found' \}\)/.test(screen) && /const hintShown = note === 'shown' && /.test(screen) && /if \(!note \|\| !hasPage \|\| !foundHintDue\(/.test(screen) && /\}, \[note, showPages, hasPage, foundCount, data\.hint/.test(screen));
+check('screen: pinned Found visibly displays the current count', /prefs\.toolbarShortcut === 'found' && foundCount > 0/.test(screen) && /styles\.shortcutCount/.test(screen));
 check('screen: the spoken note says the same sentence once per page, only with the page in front', /if \(note === 'spoken'\) \{\s*if \(!showPages\) return;\s*announceFound\(foundCount\);\s*patch\(activeId, \(d\) => void \(d\.hint = 'done'\)\);\s*return;/.test(screen) && /announceFound = \(count: number\) => AccessibilityInfo\.announceForAccessibility\(foundHintText\(count\)\)/.test(read('components/browser/FilesButton.tsx')));
 check('event type has tapped', /tapped: boolean;/.test(read('modules/maglev-engine/src/MaglevBrowser.tsx')));
 const browserPrefs = read('utils/prefs/browser.ts');
@@ -372,7 +373,7 @@ check('app links pass the redirect rule before app navigation can start',
   /isAppScheme\(scheme\)[\s\S]+?NavRules\.blocksAppRedirect[\s\S]+?stopSiteRedirect\([^\n]+"app"[\s\S]+?handleAppNavigation/.test(mainOverride));
 check('both app-link entry points check a web fallback before loading it',
   /fun openApp\([\s\S]+?blockAppFallback\(fallback, source\)[\s\S]+?"fallbackBlocked"/.test(view) &&
-  /fun handleAppNavigation\([\s\S]+?!blockAppFallback\(fb, source\)[\s\S]+?loadMain\(fb\)/.test(view) &&
+  /fun handleAppNavigation\([\s\S]+?!blockAppFallback\(fb, source\)[\s\S]+?openAllowedWeb\(fb\)/.test(view) &&
   /fun blockAppFallback\([\s\S]+?NavRules\.blocksRedirect[\s\S]+?stopSiteRedirect\(url, "redirect", source, canOpenOnce = true/.test(view));
 check('a saved pair matches with or without a leading www on either side, but not other subdomains',
   sameRedirectPair(['example.com', 'idp.test'], ['www.example.com', 'www.idp.test']) &&
@@ -390,6 +391,22 @@ check('saved destinations use the exact pair for app fallbacks as well as in-tab
 check('the main-frame filter receives the navigation state and the redirect rules share one tap decision',
   /pendingUserNav = request\.hasGesture\(\)[\s\S]+?mainFrameRefusal\(uri, asked = pendingUserNav && !request\.isRedirect\)/.test(mainOverride) &&
   (mainOverride.match(/trustTap\(/g) ?? []).length === 1);
+check('automatically allowed cross-site web jumps reach the normal GET policy', (() => {
+  const held = mainOverride.slice(mainOverride.indexOf('if (held)'), mainOverride.indexOf('val pending = upgrade'));
+  return /PopupRules\.OPEN -> Unit/.test(held) &&
+    /PopupRules\.ASK -> emitRequest/.test(held) &&
+    /else -> emitBlocked/.test(held) &&
+    /return true/.test(held) && !/return false/.test(held) &&
+    /httpsTryFor\(url, request\.method/.test(mainOverride) &&
+    /equals\("GET", ignoreCase = true\)/.test(mainOverride);
+})());
+check('an app fallback is checked before taking the same clean HTTPS-first path as Open once', (() => {
+  const app = /private fun handleAppNavigation\([\s\S]*?\n    \}/.exec(view)?.[0] ?? '';
+  const helper = /private fun openAllowedWeb\(url: String\) \{[\s\S]*?\n    \}/.exec(view)?.[0] ?? '';
+  return /mainFrameRefusal\(Uri\.parse\(fb\), asked = gesture\) == null && !blockAppFallback\(fb, source\)\) \{\s*openAllowedWeb\(fb\)/.test(app) &&
+    /val clean = withoutTracking\(url\)[\s\S]*?httpsTryFor\(clean\)[\s\S]*?armUpgradeTimeout\(\)/.test(helper) &&
+    /followAllowUrl = target\s+loadMain\(target\)/.test(helper);
+})());
 check('no mock browser engine emits download requests', !/onDownloadRequest|BrowserDownloadRequest/.test(read('modules/maglev-engine/src/MaglevMockEngine.ts')));
 
 // ---- 4. mining list ----

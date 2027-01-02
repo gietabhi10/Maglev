@@ -6,11 +6,13 @@ import { scheduleOnRN } from 'react-native-worklets';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../../context/ThemeContext';
 import { ThemeColors, backdropOpacity, motion, radius, sheetDragOffset, shouldDismissSheet, spacing, type } from '../../constants/theme';
+import { IconButton } from './IconButton';
 import { useMotion } from './useMotion';
 import { useKeyboardInset } from '../assistant/useKeyboardInset';
 import { useOverlayTracking } from '../../utils/overlayTracker';
 import { OverlayScope } from '../../utils/debug/debugControls';
 import { focusTarget, overlayOpened, recentlyPressed, returnFocusTo } from '../../utils/lastPressed';
+import { commonCopy } from '../../constants/commonCopy.ts';
 
 export interface SheetProps {
   visible: boolean;
@@ -51,6 +53,8 @@ export interface SheetProps {
   stackHeaderActions?: boolean;
   /** Takes the place of the title row (a search field). The title stays as the TalkBack heading on the drag handle. */
   titleSlot?: React.ReactNode;
+  /** Show a leading Back button in the standard title row. */
+  onLeadingBack?: () => void;
   /** Back was pressed. Return true when it closed something inside the sheet; otherwise the sheet closes. */
   onBack?: () => boolean;
   children?: React.ReactNode;
@@ -151,6 +155,7 @@ function SheetContent({
   headerActions,
   stackHeaderActions = false,
   titleSlot,
+  onLeadingBack,
   onBack,
   children,
   testID,
@@ -435,6 +440,10 @@ function SheetContent({
   // A large title alone can fill a floating card above the keyboard. Let it scroll with the body.
   // A full sheet grows its body to pin the actions until even the header and actions no longer fit.
   const actions = footer ? <View style={isFull ? styles.footerFull : styles.footer}>{footer}</View> : null;
+  const leadingBack = onLeadingBack ? (
+    <IconButton icon="back" onPress={onLeadingBack} accessibilityLabel={commonCopy.actions.goBack} />
+  ) : null;
+  const horizontalTitle = !!leadingBack || (!!headerActions && !stackHeaderActions);
   const header = (
     <GestureDetector gesture={pan}>
       <View style={dragAreaStyle}>
@@ -448,9 +457,10 @@ function SheetContent({
         ) : (
           <>
             <View style={styles.grabber} />
-            <View style={[headerActions && !stackHeaderActions ? styles.titleRow : undefined, !stackHeaderActions && (tight || wideSubtitle) && styles.titleRowTight]}>
+            <View style={[horizontalTitle && styles.titleRow, !stackHeaderActions && (tight || wideSubtitle) && styles.titleRowTight, leadingBack && styles.titleRowTightWithBack]}>
+              {leadingBack}
               <View
-                style={[headerActions && !stackHeaderActions ? styles.titleText : undefined, (tight || wideSubtitle) && styles.titleTextTight, steadyHeader ? { minHeight: Math.ceil((tight || wideSubtitle ? STEADY_TITLE_DP : STEADY_TEXT_DP) * fontScale) + spacing.xs } : undefined]}
+                style={[horizontalTitle && styles.titleText, (tight || wideSubtitle) && styles.titleTextTight, steadyHeader ? { minHeight: Math.ceil((tight || wideSubtitle ? STEADY_TITLE_DP : STEADY_TEXT_DP) * fontScale) + spacing.xs } : undefined]}
               >
                 <Text ref={titleRef} style={styles.title} accessibilityRole="header" {...(steadyHeader && !stackHeaderActions ? fitLines(1) : null)}>
                   {title}
@@ -503,7 +513,7 @@ function SheetContent({
               style={StyleSheet.absoluteFill}
               onPress={onClose}
               accessibilityRole="button"
-              accessibilityLabel="Close"
+              accessibilityLabel={commonCopy.actions.close}
             />
           </Animated.View>
           <Animated.View
@@ -593,6 +603,7 @@ const makeStyles = (c: ThemeColors) =>
     titleText: { flex: 1, minWidth: 0 },
     // The title stands alone beside the icons, so it is centred on them, also when it is drawn smaller to fit.
     titleRowTight: { alignItems: 'center' },
+    titleRowTightWithBack: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
     titleTextTight: { justifyContent: 'center' },
     contentNoTitle: { marginTop: spacing.xs },
     contentFull: { marginTop: 0, flex: 1 },

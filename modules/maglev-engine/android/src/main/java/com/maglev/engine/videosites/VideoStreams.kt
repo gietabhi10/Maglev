@@ -70,20 +70,27 @@ object VideoStreams {
         if (variants.isEmpty()) return null
         val picture = part?.streamPicture
         val picked = (if (audioOnly) {
-            val sounds = variants.filter { isAudioOnly(it) }
-            (if (sounds.isNotEmpty()) sounds else variants).maxByOrNull { d(it["bandwidth"]) }
+            val eligible = variants.filter { it["audio"] != "none" && selectionWithSound(probe, it, part) != null }
+            val sounds = eligible.filter { isAudioOnly(it) }
+            (if (sounds.isNotEmpty()) sounds else eligible).maxByOrNull { d(it["bandwidth"]) }
         } else if (picture != null) {
             if (picture.kind != probe["kind"]) return null
             val eligible = variants.filter { selectionWithSound(probe, it, part) != null }
             matchedPicture(eligible, picture)
         } else {
-            val sized = variants.filter { it["height"] != null }
-            if (height == null || sized.isEmpty()) {
-                tallest(variants)
+            // A sound-only rendition cannot replace a picture whose sound group is unavailable.
+            val pictures = variants.filterNot(::isAudioOnly).ifEmpty { variants }
+            val eligible = pictures.filter { selectionWithSound(probe, it, part) != null }
+            val sized = eligible.filter { it["height"] != null }
+            val preferred = if (height == null || sized.isEmpty()) {
+                tallest(eligible)
             } else {
                 val under = sized.filter { d(it["height"]) <= height }
                 if (under.isNotEmpty()) tallest(under) else sized.minByOrNull { d(it["height"]) }
-            }
+            } ?: return null
+            if (preferred["audio"] == "none") {
+                tallest(eligible.filter { it["height"] == preferred["height"] && it["audio"] != "none" }) ?: preferred
+            } else preferred
         }) ?: return null
         if (variants.count { it["id"] == picked["id"] } != 1) return null
         return selectionWithSound(probe, picked, part)
@@ -124,12 +131,23 @@ object VideoStreams {
             sel["audioId"] = if (probe["kind"] == "hls" && ("audio_track_ids" in picked || "audioTrackIds" in picked)) {
                 val ids = (picked["audio_track_ids"] ?: picked["audioTrackIds"]) as? List<*> ?: return null
                 val group = ids.toHashSet()
-                tracks.firstNotNullOfOrNull { track -> (track["id"] as? String)?.takeIf { it in group } } ?: return null
+                tracks.firstNotNullOfOrNull { track -> (track["id"] as? String)?.takeIf { it.isNotBlank() && it in group } } ?: return null
             } else {
-                tracks.firstOrNull()?.get("id")
+                (tracks.firstOrNull()?.get("id") as? String)?.takeIf { it.isNotBlank() } ?: return null
             }
         }
         return sel
+    }
+
+    /** Resolve a network playlist before taking the work lock. Direct files need no request. */
+    internal inline fun probe(audio: AudioAdd.Choice?, option: VideoSiteInfo.Option?, beforeRequest: () -> Unit): Map<String, Any?>? {
+        val part = when {
+            audio?.plan != null -> audio.plan.source.takeIf { it.stream != null }?.part
+            audio != null -> audio.row?.takeIf { it.stream != null }?.video
+            else -> option?.takeIf { it.stream != null }?.video
+        } ?: return null
+        beforeRequest()
+        return EngineHost.probeStream(part.url, mapOf("headers" to VideoSiteInfo.engineHeaders(part)), PROBE_MS)
     }
 
     /**
@@ -138,8 +156,8 @@ object VideoStreams {
      * (a locked playlist comes back as `SITE_PROTECTED`, an unreadable one as `SITE_NO_FORMAT`, a live one as `STREAM_LIVE`).
      * [extra] goes into the options after them (an MP3's format, bitrate, title, artist and cover).
      */
-    fun add(info: VideoSiteInfo.Info, option: VideoSiteInfo.Option, pageUrl: String, folder: String?, extra: Map<String, Any?> = emptyMap(), batch: String? = null, format: String? = null, noSite: Boolean = false, account: Boolean = false): Map<String, Any?> =
-        addStream(VideoSiteInfo.addOptions(info, option, pageUrl, folder, batch, format, noSite = noSite, account = account) + extra, option.video.url, option.height, option.audioOnly, option.video)
+    fun add(info: VideoSiteInfo.Info, option: VideoSiteInfo.Option, pageUrl: String, folder: String?, extra: Map<String, Any?> = emptyMap(), batch: String? = null, format: String? = null, noSite: Boolean = false, account: Boolean = false, probe: Map<String, Any?>?): Map<String, Any?> =
+        addStream(VideoSiteInfo.addOptions(info, option, pageUrl, folder, batch, format, noSite = noSite, account = account) + extra, option.video.url, option.height, option.audioOnly, option.video, probe)
 
     /**
      * The same for a playlist at [streamUrl] with the finished [opts]: the Audio plan's stream source comes in here, since
@@ -150,9 +168,10 @@ object VideoStreams {
         streamUrl: String,
         height: Int?,
         audioOnly: Boolean,
-        part: VideoSiteInfo.Part? = null,
+        part: VideoSiteInfo.Part?,
+        probe: Map<String, Any?>?,
     ): Map<String, Any?> {
-        val probe = EngineHost.probeStream(streamUrl, mapOf("headers" to opts["headers"]), PROBE_MS)
+        if (probe == null) return mapOf("ok" to false, "code" to "SITE_NO_FORMAT")
         // The background job and the queue word a failure by its read code, so a locked or unreadable playlist takes the
         // site codes' wording ("This video is locked", "Maglev can't save this video"); a live one keeps `STREAM_LIVE`.
         if (probe["ok"] != true) {
@@ -210,12 +229,12 @@ internal object AudioAdd {
      * deletes the picture afterwards, whatever this returns. [extra] is merged into the add's options last (a batch's
      * `paused` and `origin`).
      */
-    fun add(info: VideoSiteInfo.Info, choice: Choice, pageUrl: String, folder: String?, coverPath: String?, batch: String? = null, extra: Map<String, Any?> = emptyMap(), noSite: Boolean = false, account: Boolean = false): Map<String, Any?> {
+    fun add(info: VideoSiteInfo.Info, choice: Choice, pageUrl: String, folder: String?, coverPath: String?, batch: String? = null, extra: Map<String, Any?> = emptyMap(), noSite: Boolean = false, account: Boolean = false, probe: Map<String, Any?>?): Map<String, Any?> {
         val plan = choice.plan
         if (plan != null) {
             val opts = AudioLadder.addOptions(info, plan, pageUrl, folder, coverPath, batch, noSite, account) + extra
             val source = plan.source
-            return if (source.stream != null) VideoStreams.addStream(opts, source.part.url, null, true, source.part)
+            return if (source.stream != null) VideoStreams.addStream(opts, source.part.url, null, true, source.part, probe)
             else EngineHost.addDownload(source.part.url, opts)
         }
         val row = choice.row ?: return mapOf("ok" to false, "code" to "SITE_NO_FORMAT")
@@ -223,7 +242,7 @@ internal object AudioAdd {
         // channel and its picture as tags; an MP3 setting makes it an MP3 that carries them.
         if (choice.prefs.format != "mp3") {
             val tags: Map<String, Any?> = if (tagsM4a(row)) AudioLadder.tagOptions(info, coverPath) + ("audioFormat" to "m4a") else emptyMap()
-            return if (row.stream != null) VideoStreams.add(info, row, pageUrl, folder, tags + extra, batch = batch, noSite = noSite, account = account)
+            return if (row.stream != null) VideoStreams.add(info, row, pageUrl, folder, tags + extra, batch = batch, noSite = noSite, account = account, probe = probe)
             else EngineHost.addDownload(row.video.url, VideoSiteInfo.addOptions(info, row, pageUrl, folder, batch, noSite = noSite, account = account) + tags + extra)
         }
         val base = LinkedHashMap(VideoSiteInfo.addOptions(info, row, pageUrl, folder, batch, "mp3", noSite = noSite, account = account))
@@ -236,7 +255,7 @@ internal object AudioAdd {
         mp3.putAll(AudioLadder.tagOptions(info, coverPath))
         // The caller's options go last, as on the other routes (a playlist's track number is only sent when the read has none).
         mp3.putAll(extra)
-        return if (row.stream != null) VideoStreams.addStream(base + mp3, row.video.url, row.height, true, row.video)
+        return if (row.stream != null) VideoStreams.addStream(base + mp3, row.video.url, row.height, true, row.video, probe)
         else EngineHost.addDownload(row.video.url, base + mp3)
     }
 }

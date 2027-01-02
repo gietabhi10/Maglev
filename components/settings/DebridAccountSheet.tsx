@@ -10,11 +10,12 @@ import { useEngineActions } from '../../context/EngineContext';
 import { ThemeColors, radius, spacing, touch, type } from '../../constants/theme';
 import { haptic } from '../../constants/haptics';
 import { debridSettingsCopy as settingsCopy, debridSheetCopy as copy } from '../../constants/debridSettingsCopy';
-import { accountCheckCopy, DEBRID_NAMES, debridErrorCopy, isExperimentalService } from '../../utils/debridCopy';
+import { accountCheckCopy, DEBRID_NAMES, debridErrorCopy } from '../../utils/debridCopy';
 import { activeJobCount, isFreeTorBox, planText } from '../../utils/debridAccounts';
-import { Button, ButtonPair, Sheet, TextField } from '../ui';
+import { Banner, Button, ButtonPair, Sheet, TextField } from '../ui';
 import { useCopied } from '../motion';
 import { copiedCopy } from '../../constants/copy';
+import { decisionCopy } from '../../constants/decisionCopy';
 
 type View_ = 'start' | 'code' | 'key' | 'connected';
 type SignInAttempt = { service: DebridService; id: DebridSignInId };
@@ -25,9 +26,9 @@ const DEFAULT_POLL_SEC = 5;
 
 /**
  * Services with no sign-in to offer from here, only a pasted API key: Offcloud has none on its website for apps, and
- * Premiumize's OAuth device code needs a registered client id Maglev doesn't have yet.
+ * Premiumize's OAuth device code needs a registered client id, and Debrid-Link uses a personal API key.
  */
-const KEY_ONLY: ReadonlySet<DebridService> = new Set<DebridService>(['offcloud', 'premiumize']);
+const KEY_ONLY: ReadonlySet<DebridService> = new Set<DebridService>(['offcloud', 'premiumize', 'debridlink']);
 
 /**
  * One debrid account: connect (sign in on the service's site with a short code or PIN, or paste a key), see the account,
@@ -76,6 +77,8 @@ export function DebridAccountSheet({
   const [attempt, setAttempt] = useState<SignInAttempt | null>(null);
   const [problem, setProblem] = useState<Problem>(null);
   const [problemText, setProblemText] = useState<string | null>(null);
+  const [codeError, setCodeError] = useState<string | null>(null);
+  const [disconnectError, setDisconnectError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [key, setRenderedKey] = useState('');
   const keyDraft = useRef('');
@@ -112,6 +115,8 @@ export function DebridAccountSheet({
 
   useLayoutEffect(() => {
     setMoving(false);
+    setCodeError(null);
+    setDisconnectError(null);
     return () => { handoff.current = null; };
   }, [visible, service]);
   const moveToConfirm = (next: typeof confirm) => {
@@ -245,19 +250,21 @@ export function DebridAccountSheet({
 
   const copyCode = async () => {
     if (!session) return;
+    setCodeError(null);
     try {
       await Clipboard.setStringAsync(session.userCode);
       haptic('done');
       // The button turns into a check, so there is no toast.
       flashCode(copiedCopy.code(word));
     } catch {
-      showNotice({ message: copy.copyFailed }, 3000);
+      setCodeError(copy.copyFailed);
     }
   };
   const openService = () => {
     if (!session) return;
+    setCodeError(null);
     haptic('tap');
-    Linking.openURL(session.verifyUrl).catch(() => showNotice({ message: copy.openFailed(name) }, 4000));
+    Linking.openURL(session.verifyUrl).catch(() => setCodeError(copy.openFailed(name)));
   };
 
   const saveKey = async () => {
@@ -318,6 +325,7 @@ export function DebridAccountSheet({
     cancelSession();
     const ticket = generation.current;
     const jobs = confirm.jobs;
+    setDisconnectError(null);
     setBusy(true);
     const res = await maglevEngine.debridDisconnect(service);
     disconnectInFlight.current = false;
@@ -328,7 +336,7 @@ export function DebridAccountSheet({
       setConfirm({ jobs });
       if (res.code === 'CANCELLED') return;
       haptic('fail');
-      showNotice({ message: copy.disconnectFailed }, 4000);
+      setDisconnectError(copy.disconnectFailed);
       return;
     }
     setConfirm(null);
@@ -381,7 +389,6 @@ export function DebridAccountSheet({
               <Text style={s.text}>
                 {signedOut ? copy.signedOutBody(name) : KEY_ONLY.has(service) ? copy.connectBodyKeyOnly(name) : copy.connectBody(name)}
               </Text>
-              {isExperimentalService(service) ? <Text style={s.muted}>{copy.experimental(name)}</Text> : null}
               {problemLine ? <Text style={s.problem} accessibilityLiveRegion="polite">{problemLine}</Text> : null}
               {signedOut ? <Button label={copy.disconnect} variant="danger" onPress={() => void askDisconnect()} /> : null}
               {KEY_ONLY.has(service) ? (
@@ -403,6 +410,7 @@ export function DebridAccountSheet({
 
           {view === 'code' && session ? (
             <>
+              {codeError ? <Banner tone="danger" title={codeError} /> : null}
               <Text style={s.text}>{copy.openBody(name, word)}</Text>
               <Text selectable style={s.code} accessibilityLabel={`${word} ${session.userCode.split('').join(' ')}`}>
                 {session.userCode}
@@ -472,7 +480,6 @@ export function DebridAccountSheet({
                 {planText(account) ? <Text style={s.text}>{planText(account)}</Text> : null}
               </View>
               {isFreeTorBox(account) ? <Text style={s.text}>{settingsCopy.torboxFreeNote}</Text> : null}
-              {isExperimentalService(service) ? <Text style={s.muted}>{copy.experimental(name)}</Text> : null}
               <Button label={copy.disconnect} variant="danger" onPress={() => void askDisconnect()} />
               {checking ? (
                 <>
@@ -490,11 +497,12 @@ export function DebridAccountSheet({
 
       <Sheet visible={visible && !moving && !!confirm} onClose={closeConfirm} title={copy.disconnectTitle(name)}>
         <View style={s.body}>
+          {disconnectError ? <Banner tone="danger" title={disconnectError} /> : null}
           <Text style={s.text}>{copy.disconnectBody(name)}</Text>
           {confirm && confirm.jobs > 0 ? <Text style={s.text}>{copy.disconnectJobs(confirm.jobs, name)}</Text> : null}
           <ButtonPair>
-            <Button label={copy.disconnect} variant="dangerFilled" fullWidth onPress={() => void disconnect()} loading={busy} />
-            <Button label={copy.cancel} variant="secondary" fullWidth onPress={closeConfirm} disabled={busy} />
+            <Button label={decisionCopy.confirm.debridAccount} variant="dangerFilled" fullWidth onPress={() => void disconnect()} loading={busy} />
+            <Button label={decisionCopy.cancel.debridAccount} variant="secondary" fullWidth onPress={closeConfirm} disabled={busy} />
           </ButtonPair>
         </View>
       </Sheet>

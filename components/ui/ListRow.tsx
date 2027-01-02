@@ -1,13 +1,15 @@
+import { commonCopy } from '../../constants/commonCopy.ts';
 import React, { useMemo, useRef, useState } from 'react';
 import { StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useTheme } from '../../context/ThemeContext';
 import { ThemeColors, radius, spacing, type } from '../../constants/theme';
 import { perTheme } from '../../constants/perTheme';
-import { PixelIcon, PixelIconName } from '../PixelIcon';
+import { PixelIcon, PixelIconName, PixelIconSize } from '../PixelIcon';
 import { PressableScale } from './PressableScale';
 import { ExperimentalTag } from './ExperimentalTag';
 import { FocusAnchor, rowKey } from '../settings/settingsFocus';
 import { RowTitleScope, useDebugButton } from '../../utils/debug/debugControls';
+import { uiLocale } from '../../utils/i18n/locale';
 
 export interface ListRowProps {
   title: string;
@@ -19,8 +21,9 @@ export interface ListRowProps {
   /** 'danger' paints the subtitle in the danger colour (an error the row can't fix itself). */
   subtitleTone?: 'danger';
   icon?: PixelIconName;
-  /** 'accent' paints the icon in the accent colour, for the one row that should stand out. */
-  iconTone?: 'accent';
+  /** Use the accent colour for a highlighted row or the primary text colour for a stronger neutral icon. */
+  iconTone?: 'accent' | 'strong';
+  iconSize?: PixelIconSize;
   /** Muted trailing text; shown with a chevron when the row is pressable. */
   value?: string;
   /** Trailing control (e.g. Toggle). Replaces value and chevron. */
@@ -29,6 +32,8 @@ export interface ListRowProps {
   destructive?: boolean;
   /** Radio semantics: shows a check on the selected row and no chevron. Pass true/false to opt in. */
   selected?: boolean;
+  /** Set on a disclosure that opens content on this page. */
+  expanded?: boolean;
   disabled?: boolean;
   accessibilityLabel?: string;
   accessibilityHint?: string;
@@ -53,11 +58,13 @@ function ListRowBody({
   subtitleTone,
   icon,
   iconTone,
+  iconSize = 16,
   value,
   accessory,
   onPress,
   destructive,
   selected,
+  expanded,
   disabled,
   accessibilityLabel,
   accessibilityHint,
@@ -69,9 +76,11 @@ function ListRowBody({
   const styles = useMemo(() => makeStyles(colors), [colors]);
   // A trailing value (a time, a folder, a summary) is squeezed into 45% of the row. When it would lose its end, it
   // moves under the title and gets the full width. A large font always moves it; otherwise an invisible copy of the
-  // value measures its natural width and the visible one reports the width it was given.
+  // value measures its natural width and the visible one reports the width it was given. In a translation a
+  // title that wraps next to a value moves it too: one long word ("Actualizaciones") would otherwise break in the middle,
+  // and a long title lose its end. English titles are written to fit.
   const hasValue = !!value && !accessory && selected === undefined;
-  const measureKey = `${value}|${fontScale}`;
+  const measureKey = `${title}|${value}|${fontScale}`;
   const [overflowKey, setOverflowKey] = useState<string | null>(null);
   // Widths belong to one value at one font scale. A new key wipes them, and the decision waits until both sides have
   // reported for that key (they can arrive in either order), so a stale width never moves a value that now fits.
@@ -92,7 +101,7 @@ function ListRowBody({
     <>
       {icon ? (
         <View style={styles.tile}>
-          <PixelIcon name={icon} size={16} color={destructive ? colors.danger : iconTone === 'accent' ? colors.accentText : colors.textMuted} />
+          <PixelIcon name={icon} size={iconSize} color={destructive ? colors.danger : iconTone === 'accent' ? colors.accentText : iconTone === 'strong' ? colors.text : colors.textMuted} />
         </View>
       ) : null}
       <View style={styles.text}>
@@ -105,7 +114,11 @@ function ListRowBody({
             <ExperimentalTag />
           </View>
         ) : (
-          <Text style={[styles.title, { color: tint }]} numberOfLines={titleNumberOfLines}>
+          <Text
+            style={[styles.title, { color: tint }]}
+            numberOfLines={titleNumberOfLines}
+            onTextLayout={hasValue && !valueBelow && uiLocale() !== 'en' ? (e) => { if (e.nativeEvent.lines.length > 1) setOverflowKey(measureKey); } : undefined}
+          >
             {title}
           </Text>
         )}
@@ -154,7 +167,7 @@ function ListRowBody({
           ) : null}
           {onPress ? (
             <View>
-              <PixelIcon name="chevron-right" size={16} color={colors.textFaint} />
+              <PixelIcon name={expanded ? 'chevron-down' : 'chevron-right'} size={16} color={colors.textFaint} />
             </View>
           ) : null}
         </>
@@ -168,7 +181,7 @@ function ListRowBody({
         style={styles.row}
         testID={testID}
         accessible={!accessory}
-        accessibilityLabel={accessibilityLabel ?? [title, experimental ? 'Experimental' : null, subtitle].filter(Boolean).join(', ')}
+        accessibilityLabel={accessibilityLabel ?? [title, experimental ? commonCopy.experimental : null, subtitle].filter(Boolean).join(', ')}
       >
         {body}
       </View>
@@ -181,9 +194,9 @@ function ListRowBody({
       disabled={disabled}
       testID={testID}
       accessibilityRole={selected !== undefined ? 'radio' : 'button'}
-      accessibilityLabel={accessibilityLabel ?? [title, experimental ? 'Experimental' : null, value, subtitle].filter(Boolean).join(', ')}
+      accessibilityLabel={accessibilityLabel ?? [title, experimental ? commonCopy.experimental : null, value, subtitle].filter(Boolean).join(', ')}
       accessibilityHint={accessibilityHint}
-      accessibilityState={selected !== undefined ? { disabled: !!disabled, selected, checked: selected } : { disabled: !!disabled }}
+      accessibilityState={selected !== undefined ? { disabled: !!disabled, selected, checked: selected } : { disabled: !!disabled, expanded }}
       style={(pressed) => [styles.row, pressed && styles.pressed, disabled && styles.disabled]}
     >
       {body}

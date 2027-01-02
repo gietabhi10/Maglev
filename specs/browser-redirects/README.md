@@ -1,6 +1,6 @@
 # Per-site redirect blocking
 
-The switch is off by default. Turning it on blocks automatic cross-site hops from the selected site, including its subdomains. A direct tap and a same-site hop still follow the usual rules. A later server hop gets its own decision. The same rule covers automatic jumps to other apps and cross-site web fallbacks from app links. A deliberate tap can still request an app. The browser records the blocked destination and can open that GET address once without saving a preference. A private tab holds the action in memory.
+The switch is off by default. Turning it on blocks automatic cross-site hops from the selected site, including its subdomains. A direct tap and a same-site hop still follow the usual rules. A later server hop gets its own decision. The same rule covers automatic jumps to other apps and cross-site web fallbacks from app links. A deliberate tap can still request an app. The browser records the blocked destination and can open that GET address once without saving a preference. A private tab holds the action in memory. Allowed web GETs still use the same parameter cleaning and HTTPS-first rules, including a cross-site jump allowed by the pop-up policy and an app link’s web fallback.
 
 | Model action | Code |
 |---|---|

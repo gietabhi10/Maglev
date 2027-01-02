@@ -24,6 +24,9 @@ pub struct Metadata {
     /// Only local metadata matching a deferred row may pass the duplicate prompt.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub can_repair: bool,
+    /// SHA-256 of the exact public local file used for the preview.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub torrent_file_digest: Option<String>,
     pub info_hash: String,
     pub name: String,
     pub total_bytes: u64,
@@ -240,6 +243,8 @@ pub struct Detail {
     pub trackers: Vec<TrackerDetail>,
     pub piece_count: u32,
     pub piece_length: u32,
+    /// The files are only read: removing the torrent with its files leaves them on the phone.
+    pub keeps_files: bool,
 }
 
 // Only omission means an ordinary add. Explicit null is a malformed confirmation.

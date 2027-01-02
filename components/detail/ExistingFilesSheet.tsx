@@ -7,8 +7,13 @@ import { Button, ButtonPair, ProgressBar, Sheet } from '../ui';
 import { Collapsible } from '../assistant/Collapsible';
 import { maglevEngine, type DownloadSnapshot, type ExistingAnswer } from 'maglev-engine';
 import { useEngineActions } from '../../context/EngineContext';
+import { decisionCopy } from '../../constants/decisionCopy';
 import { existingFile as C, existingFilesCopy } from '../../constants/copy';
-import { downloadSheet, type ExistingSheet, type SheetButtonId, type SheetLine } from './existingFiles';
+import { transfersCopy } from '../../constants/transfersCopy';
+import { inLanguageOf } from '../../utils/i18n/defineCopy';
+import { afterSheetCloses } from '../browser/FloatingSheet';
+import { existingAnswerOutcome } from './existingAnswerOutcome';
+import { EXISTING_FILES_QUESTION, downloadSheet, type ExistingSheet, type SheetButtonId, type SheetLine } from './existingFiles';
 
 interface Props {
   /** What to say; null closes the sheet. Built by components/detail/existingFiles.ts. */
@@ -38,7 +43,7 @@ export function ExistingFilesSheet({ sheet, onClose, onButton, error, busy }: Pr
   const later = sheet?.buttons.find((b) => b.id === 'notNow');
   const others = sheet?.buttons.filter((b) => b !== main && b !== later) ?? [];
   return (
-    <Sheet visible={!!sheet} onClose={onClose} title={sheet?.title ?? ''} testID="existing-files-sheet">
+    <Sheet visible={!!sheet} onClose={() => { if (!busy) onClose(); }} title={sheet?.title ?? ''} testID="existing-files-sheet">
       {sheet?.line ? (
         <View style={styles.line}>
           <PixelIcon name={LINE_ICON[sheet.line.icon]} size={20} color={sheet.line.icon === 'check' ? colors.success : colors.textMuted} />
@@ -56,7 +61,7 @@ export function ExistingFilesSheet({ sheet, onClose, onButton, error, busy }: Pr
           key={`${i}:${row.label}`}
           style={styles.row}
           accessible={row.percent != null}
-          accessibilityLabel={row.percent != null ? `${row.label}, ${row.count ?? C.percent(Math.floor(row.percent))}` : undefined}
+          accessibilityLabel={row.percent != null ? transfersCopy.detailRows.existingFileAccessibility({ name: row.label, progress: row.count ?? C.percent(Math.floor(row.percent)) }) : undefined}
         >
           <PixelIcon
             name={row.state === 'different' ? 'close' : row.state === 'done' ? 'check' : 'clock'}
@@ -77,7 +82,7 @@ export function ExistingFilesSheet({ sheet, onClose, onButton, error, busy }: Pr
         </View>
       ))}
       {sheet?.details ? (
-        <Collapsible open={detailsOpen} onToggle={() => setDetailsOpen((o) => !o)} accessibilityLabel="Details" header={<Text style={styles.detailsHead}>Details</Text>}>
+        <Collapsible open={detailsOpen} onToggle={() => setDetailsOpen((o) => !o)} accessibilityLabel={C.details} header={<Text style={styles.detailsHead}>{C.details}</Text>}>
           <Text style={styles.details}>{sheet.details}</Text>
         </Collapsible>
       ) : null}
@@ -88,10 +93,10 @@ export function ExistingFilesSheet({ sheet, onClose, onButton, error, busy }: Pr
         {/* The main answer sits bottom right. A question with no "Not now" still gets a Cancel, which only closes. */}
         <ButtonPair>
           {main ? <Button label={main.label} fullWidth disabled={busy} onPress={() => onButton(main.id)} testID={`existing-${main.id}`} /> : null}
-          <Button label={later?.label ?? 'Cancel'} variant="secondary" fullWidth disabled={busy} onPress={later ? () => onButton(later.id) : onClose} testID={later ? `existing-${later.id}` : 'existing-cancel'} />
+          <Button label={later?.label ?? decisionCopy.cancel.existingFiles} variant="secondary" fullWidth disabled={busy} onPress={later ? () => onButton(later.id) : onClose} testID={later ? `existing-${later.id}` : 'existing-cancel'} />
         </ButtonPair>
       </View>
-      {error ? <Text style={styles.error}>{error}</Text> : null}
+      {error ? <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.error}>{inLanguageOf(EXISTING_FILES_QUESTION, error)}</Text> : null}
     </Sheet>
   );
 }
@@ -105,33 +110,43 @@ export function ExistingDownloadSheet({ download: d, asked }: { download: Downlo
   const { showNotice } = useEngineActions();
   const [dismissed, setDismissed] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [answerError, setAnswerError] = useState<string | null>(null);
   useEffect(() => setDismissed(false), [asked]);
+  useEffect(() => setAnswerError(null), [asked]);
   const e = d.existing;
   const sheet = useMemo(() => downloadSheet(d), [d]);
   if (!e || !sheet) return null;
   const answer = async (a: ExistingAnswer) => {
+    setAnswerError(null);
     setBusy(true);
-    const res = await maglevEngine.resolveExistingDownload(d.id, a);
-    setBusy(false);
-    if (!res.ok) showNotice({ message: C.failed });
-    // Keep on another app's file removes the row: say what happened, since nothing is left to look at.
-    else if (a === 'keep' && !e.own) showNotice({ message: C.keptNotice });
+    try {
+      const outcome = await existingAnswerOutcome(() => maglevEngine.resolveExistingDownload(d.id, a), a, e.own);
+      if (outcome === 'failed') setAnswerError(C.failed);
+      else if (outcome === 'kept') {
+        setDismissed(true);
+        afterSheetCloses(() => showNotice({ message: C.keptNotice }));
+      }
+    } finally {
+      setBusy(false);
+    }
   };
   // Another app's part: Maglev needs the folder first. The picker opens where the engine says until a folder that
   // holds the download's is allowed, or the person backs out.
   const continueOther = async () => {
+    setAnswerError(null);
     setBusy(true);
     try {
       let res = await maglevEngine.takeOverDownload(d.id, d.folder, null);
       while (res.ok && res.needsFolder) {
-        if (res.wrongFolder) showNotice({ message: existingFilesCopy.filesHere.pickFolder(d.folder.split('/').pop() ?? d.folder) });
+        if (res.wrongFolder) setAnswerError(existingFilesCopy.filesHere.pickFolder(d.folder.split('/').pop() ?? d.folder));
         const picked = await maglevEngine.pickFolder(res.pickAt ?? null);
         if ('cancelled' in picked || !picked.uri) return;
+        setAnswerError(null);
         res = await maglevEngine.takeOverDownload(d.id, d.folder, picked.uri);
       }
-      if (!res.ok) showNotice({ message: C.failed });
+      if (!res.ok) setAnswerError(C.failed);
     } catch {
-      showNotice({ message: C.failed });
+      setAnswerError(C.failed);
     } finally {
       setBusy(false);
     }
@@ -142,7 +157,7 @@ export function ExistingDownloadSheet({ download: d, asked }: { download: Downlo
     else if (id === 'startOver') void answer('start_over');
     else if (id === 'keep' || id === 'again') void answer(id);
   };
-  return <ExistingFilesSheet sheet={dismissed ? null : sheet} onClose={() => setDismissed(true)} onButton={onButton} busy={busy} />;
+  return <ExistingFilesSheet sheet={dismissed ? null : sheet} onClose={() => setDismissed(true)} onButton={onButton} error={answerError} busy={busy} />;
 }
 
 const makeStyles = (c: ThemeColors) =>

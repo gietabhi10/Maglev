@@ -535,7 +535,6 @@ const { findFooterProblems, findPairLooks } = require('./lib/button-footers');
 // Files that still break the rule: [buttons below the main one, extra filled buttons, why]. A listed file may only get
 // better: one fault more fails, and so does one fewer until its numbers here are lowered or the entry is deleted.
 const FOOTER_ORDER_ALLOW = {
-  'app/add-torrent.tsx': [4, 0, 'debrid cards in the page: Download directly under their main button'],
   'app/download/[id].tsx': [2, 0, 'in-page action block'],
   // Cards and pages that are not a footer.
   'app/debrid/[id].tsx': [1, 0, 'in-page action block'],
@@ -826,7 +825,8 @@ function judgeFooterList(allow, found) {
   const stubs = {
     react: { ...hooks, default: hooks, __esModule: true },
     'react-native': { View: 'View', Text: 'Text', StyleSheet: { create: (s) => s } },
-    '../../constants/copy': { storageCopy: { someMayStay: 'Some may stay.' }, banners: { detail: { deleteFailed: { title: 'Failed' } } } },
+    '../../constants/copy': require(path.join(root, 'constants/copy.ts')),
+    '../../constants/transfersCopy': require(path.join(root, 'constants/transfersCopy.ts')),
     '../../constants/theme': { spacing: {}, type: { size: {} } },
     '../../constants/format': { formatBytes: () => '2.9 GB' },
     '../../constants/haptics': { haptic: () => {} },
@@ -916,7 +916,7 @@ function judgeFooterList(allow, found) {
 
   const signIn = button(src('components/settings/SignInSiteSheet.tsx'), 'onPress={signIn}');
   check('the signed-in site sheet says Sign in, short enough to sit beside Close, and TalkBack still hears the site',
-    /\slabel=\{signInCopy\.signIn\}/.test(signIn) && /accessibilityLabel=\{signInCopy\.signInTo\(shown\)\}/.test(signIn) && /\n  signIn: 'Sign in',/.test(src('constants/copy.ts').split('export const signInCopy = {')[1] || '') ? [] : ['components/settings/SignInSiteSheet.tsx']);
+    /\slabel=\{signInCopy\.signIn\}/.test(signIn) && /accessibilityLabel=\{signInCopy\.signInTo\(shown\)\}/.test(signIn) && require(path.join(root, 'constants/copy.ts')).signInCopy.signIn === 'Sign in' ? [] : ['components/settings/SignInSiteSheet.tsx']);
 }
 
 console.log(failed === 0 ? '\ndesign-system: all checks passed' : `\ndesign-system: ${failed} check(s) failed`);

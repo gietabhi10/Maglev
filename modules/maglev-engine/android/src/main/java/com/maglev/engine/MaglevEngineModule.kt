@@ -43,7 +43,9 @@ import com.maglev.engine.update.UpdateNotices
 import com.maglev.engine.update.UpdateAudit
 import com.maglev.engine.update.UpdatePicker
 import com.maglev.engine.update.UpdateStore
+import com.maglev.engine.videosites.LinkRefresh
 import com.maglev.engine.videosites.VideoSites
+import com.maglev.engine.videosites.signin.PrivateMarker
 import com.maglev.engine.videosites.signin.SignInCodes
 import com.maglev.engine.videosites.signin.SignInCookies
 import com.maglev.engine.videosites.signin.SignInException
@@ -262,14 +264,12 @@ class MaglevEngineModule : Module() {
             // the provider can block the main thread for hundreds of ms. Whatever needs the answer sooner asks for it itself.
             // The browser screens read the answer once at mount, usually before that probe ran: tell them how it ended.
             WebViewSupport.settledListener = { ok -> sendEvent("onWebViewChanged", mapOf("available" to ok)) }
-            WebViewSupport.warmWhenIdle()
+            WebViewSupport.warmWhenIdle(context)
             FilterStore.listener = { body -> sendEvent("onFilterStatus", body) }
             Passwords.emitter = { name, body -> sendEvent(name, body) }
             Passwords.activity = { appContext.currentActivity }
             Passwords.pagesWork = { PasswordPageLink.supported() }
-            // Not on a phone without a WebView (no browser to block for), nor with little memory: there it loads when the
-            // browser first opens.
-            context?.let { FilterStore.warmAtStart(it) }
+            context?.let { VideoSites.warmWhenIdle(it) }
         }
 
         OnDestroy {
@@ -299,6 +299,7 @@ class MaglevEngineModule : Module() {
         OnActivityEntersForeground {
             AppUpdater.inForeground = true
             Passwords.front(true)
+            LinkRefresh.onScreen(true)
             EngineHost.onForeground()
             FilterStore.onScreen()
         }
@@ -307,6 +308,7 @@ class MaglevEngineModule : Module() {
         OnActivityEntersBackground {
             AppUpdater.inForeground = false
             Passwords.front(false)
+            LinkRefresh.onScreen(false)
             EngineHost.onBackground()
             FilterStore.leftScreen()
             context?.let { AppIconManager.applyPending(it) }
@@ -376,6 +378,22 @@ class MaglevEngineModule : Module() {
         AsyncFunction("cancelResolve") { infoHash: String, promise: Promise ->
             io(promise) { EngineHost.cancelResolve(infoHash) }
         }
+        // Read before the first screen, which binds its text to the answer.
+        Function("appLanguage") {
+            context?.let { mapOf("phone" to AppLanguage.phone(it), "android" to AppLanguage.android(it), "agreed" to AppLanguage.agreed(it)) }
+        }
+        Function("setAppLanguage") { choice: String ->
+            context?.let {
+                AppLanguage.set(it, choice)
+                com.maglev.engine.service.Notifications.renameChannels(it)
+            }
+            Unit
+        }
+        // React Native reads the start link from the intent again on every load of the screens.
+        Function("forgetStartLink") {
+            appContext.currentActivity?.intent?.data = null
+            Unit
+        }
         Function("trackerDefaults") {
             requireContext().getSharedPreferences("trackers", Context.MODE_PRIVATE).getString("state", null)
         }
@@ -432,7 +450,7 @@ class MaglevEngineModule : Module() {
             EngineHost.removeFromList(id, deleteFiles, transferInstance, download = true) { promise.resolve(Json.camelize(it)) }
         }
         AsyncFunction("refreshDownloadUrl") { id: String, url: String, options: Map<String, Any?>?, promise: Promise ->
-            io(promise) { EngineHost.refreshDownloadUrl(id, url, options ?: emptyMap()) }
+            io(promise) { LinkRefresh.screenGives(id) { EngineHost.refreshDownloadUrl(id, url, options ?: emptyMap()) } }
         }
         AsyncFunction("setDownloadLimits") { id: String, limits: Map<String, Any?>, promise: Promise ->
             engine(promise) { EngineHost.setDownloadLimits(id, limits) }
@@ -782,6 +800,13 @@ class MaglevEngineModule : Module() {
             val err = if (c == null) "Module is not attached" else PermissionHelper.openBatterySettings(c)
             promise.resolve(if (err == null) mapOf("ok" to true) else Json.failure("INTERNAL", err))
         }
+        // Read in one step, so the first frame already knows whether to show the app or the question.
+        Function("allFilesState") { context?.let { PermissionHelper.allFiles(it) } ?: com.maglev.engine.storage.AllFilesAccess.OFF }
+        AsyncFunction("openAllFilesSettings") { promise: Promise ->
+            val c = context
+            val err = if (c == null) "Module is not attached" else PermissionHelper.openAllFilesSettings(c)
+            promise.resolve(if (err == null) mapOf("ok" to true) else Json.failure("INTERNAL", err))
+        }
         AsyncFunction("openLiveUpdateSettings") { promise: Promise ->
             val c = context
             val err = if (c == null) "Module is not attached" else PermissionHelper.openLiveUpdateSettings(c)
@@ -878,6 +903,7 @@ class MaglevEngineModule : Module() {
             com.maglev.engine.browser.BrowserProxy.configure(address) { promise.resolve(it) }
         }
         Function("webViewAvailable") { WebViewSupport.available(context) }
+        Function("linkTapRoutingAvailable") { WebViewSupport.linkTapRoutingAvailable() }
 
         // Whether this is a phone where work ahead of time costs too much memory (WebViewSupport.lowMemory).
         Function("lowMemory") { context?.let { WebViewSupport.lowMemory(it) } ?: false }
@@ -887,12 +913,7 @@ class MaglevEngineModule : Module() {
         AsyncFunction("recheckWebView") { promise: Promise ->
             android.os.Handler(android.os.Looper.getMainLooper()).post {
                 val ok = try {
-                    val was = WebViewSupport.loadedNow()
-                    WebViewSupport.recheck().also { now ->
-                        // The start skipped the private-profile sweep while the WebView didn't load. No browser view could
-                        // exist until now, so the profiles of earlier sessions can go before the first one is made.
-                        if (now && !was) PrivateProfiles.sweep()
-                    }
+                    WebViewSupport.recheck()
                 } catch (_: Throwable) {
                     false
                 }
@@ -1153,7 +1174,7 @@ class MaglevEngineModule : Module() {
     private fun ModuleDefinitionBuilder.browserViewFunctions() {
         View(MaglevBrowserView::class) {
             Events("onPage", "onFound", "onPlayingMedia", "onBlockedCount", "onHttpAuth", "onPasswordFill", "onPasswordCharge", "onDownloadRequest", "onMagnet", "onRefused", "onCrashed", "onPageNote",
-                "onNewWindow", "onPopupRequest", "onPopupBlocked", "onLongPress", "onFindResult", "onMediaHit",
+                "onLinkTap", "onNewWindow", "onPopupRequest", "onPopupBlocked", "onLongPress", "onFindResult", "onMediaHit",
                 "onReloadState", "onBlockedPage", "onLoadError", "onNoWebView")
 
             Prop("httpAuthEnabled") { view: MaglevBrowserView, enabled: Boolean -> view.httpAuthEnabled = enabled }
@@ -1174,6 +1195,7 @@ class MaglevEngineModule : Module() {
             Prop("allImages") { view: MaglevBrowserView, value: Boolean -> view.setAllImages(value) }
             Prop("textZoom") { view: MaglevBrowserView, value: Int -> view.setTextZoom(value) }
             Prop("showSiteIcons") { view: MaglevBrowserView, value: Boolean -> view.showSiteIcons = value }
+            Prop("linkBehaviour") { view: MaglevBrowserView, value: String? -> view.configureLinkBehaviour(value) }
             Prop("mediaInspection") { view: MaglevBrowserView, value: Boolean -> view.mediaInspection = value }
             Prop("privateMode") { view: MaglevBrowserView, value: Boolean -> view.setPrivateMode(value) }
             Prop("pullToRefresh") { view: MaglevBrowserView, value: Boolean -> view.setPullToRefresh(value) }
@@ -1310,11 +1332,19 @@ class MaglevEngineModule : Module() {
             }
         }
 
-        AsyncFunction("signInAddSite") { siteOrUrl: String, promise: Promise ->
+        AsyncFunction("signInAddSite") { siteOrUrl: String, playlistFirst: Boolean?, promise: Promise ->
             signInWork(promise) { c ->
                 val s = site(siteOrUrl)
-                SignInStore.addSite(c, s, restamp = true)
+                if (playlistFirst != true) SignInStore.addSite(c, s, restamp = true)
+                else SignInStore.addSite(c, s, restamp = true, playlistFirst = true)
                 mapOf("site" to s)
+            }
+        }
+
+        AsyncFunction("signInPlaylistFirst") { input: String, enabled: Boolean, promise: Promise ->
+            signInWork(promise) { c ->
+                SignInStore.setPlaylistFirst(c, site(input), enabled)
+                mapOf("playlistFirst" to enabled)
             }
         }
 
@@ -1366,8 +1396,14 @@ class MaglevEngineModule : Module() {
         }
 
         // True when private views get their own profile: the TS per-host wipe is skipped then (private cookies never reach the Default jar).
-        AsyncFunction("browserPrivateIsolation") { promise: Promise ->
-            signInWork(promise) { _ -> mapOf("profiles" to PrivateProfiles.supported()) }
+        AsyncFunction("browserPrivateIsolation") { retryCleanup: Boolean?, promise: Promise ->
+            signInWork(promise) { c ->
+                if (retryCleanup == true && !PrivateProfiles.anyOpen()) PrivateMarker.runCleanup(c)
+                mapOf(
+                    "profiles" to PrivateProfiles.supported(),
+                    "ready" to (!PrivateProfiles.anyOpen() && !PrivateMarker.isDirty(c))
+                )
+            }
         }
     }
 
@@ -1378,12 +1414,13 @@ class MaglevEngineModule : Module() {
         // The read runs under its own process id; [readId] lets the caller kill it with videoSitesCancel. The hold is
         // registered here, on the caller's thread, so a cancel that arrives before the read starts still stops it.
         // [fresh] skips the 10-minute read cache (a refresh of expired links, or Try again).
+        // A fresh link for a waiting download names it in [readId] and answers BUSY while it isn't the screen's turn ([LinkRefresh]).
         // [signIn] is "auto" (default), "on" or "off"; see specs/video-sites-cookies. The answer also carries `signIn`
         // (`{used, site, source, stale}`), and a sign-in error carries `details.site` (and `details.source`).
         AsyncFunction("videoSitesResolve") { url: String, readId: String?, fresh: Boolean?, signIn: String?, promise: Promise ->
             val holder = readId ?: VideoSites.newHolder()
-            VideoSites.reserve(holder)
-            videoSitesLookup(promise) { VideoSites.read(it, url, holder, fresh == true, null, signIn) }
+            if (!LinkRefresh.isScreenRead(holder)) VideoSites.reserve(holder)
+            videoSitesLookup(promise) { c -> LinkRefresh.screenRead(c, holder) { VideoSites.read(c, url, holder, fresh == true, null, signIn) } }
         }
 
         // Download options' read (`YouTapMoreOptions`, `OptionsReadsAgain`, `YouRetryOptions`). [takeOver] is the holder the
@@ -1754,6 +1791,7 @@ class MaglevEngineModule : Module() {
      * grant made in system settings is covered too. The last answer is remembered, so a change is acted on once.
      */
     private fun legacyAccessMayHaveChanged(c: Context, status: Map<String, Any?>) {
+        allFilesMayHaveChanged(c, status["allFiles"] as? String)
         val now = status["legacyStorage"] as? String ?: return
         val before = lastLegacyAccess.getAndSet(now)
         if (before == null || before == now) return
@@ -1764,6 +1802,26 @@ class MaglevEngineModule : Module() {
     }
 
     private val lastLegacyAccess = java.util.concurrent.atomic.AtomicReference<String?>(null)
+
+    /**
+     * All files access is given on Android's own page, also while Maglev is closed, so the first read after a start
+     * counts as a change too.
+     */
+    private fun allFilesMayHaveChanged(c: Context, now: String?) {
+        if (now == null) return
+        val before = lastAllFiles.getAndSet(now)
+        val refresh = StorageManager.refreshOnAccessRead(before, now) { StorageManager.hasStagedCard(c) }
+        if (before == now && !refresh) return
+        if (before != now) StorageManager.forgetProbes()
+        EngineHost.scope.launch {
+            if (!EngineHost.allFilesOff() && refresh) {
+                if (before != now) com.maglev.engine.service.StorageHealthDriver.accessGiven()
+                com.maglev.engine.service.StorageHealthDriver.refreshDestination(c)
+            }
+        }
+    }
+
+    private val lastAllFiles = java.util.concurrent.atomic.AtomicReference<String?>(null)
 
     private fun startFolderPicker(promise: Promise, saveAsDefault: Boolean, initialPath: String? = null) {
         if (pendingPick != null) {
@@ -1808,38 +1866,46 @@ class MaglevEngineModule : Module() {
         }
         // Probing touches the disk, so leave the main thread.
         EngineHost.scope.launch {
-            val persisted = SafStorageManager.takePersistablePermission(c, tree) &&
-                runCatching { SafStorageManager.hasPersistedPermission(c, tree) }.getOrDefault(false)
-            val path = SafStorageManager.treeToPosixPath(tree)
-            val direct = path != null && StorageManager.probeWritable(File(path))
-            // A temporary grant can disappear before the staged file is ready to copy.
-            if (saves && !direct && !persisted) {
-                promise.resolve(mapOf("cancelled" to true, "permissionPersisted" to false))
-                return@launch
+            // A folder that fails halfway still answers, or the button that asked would wait for ever.
+            var answered = false
+            com.maglev.engine.storage.AllFilesAccess.catchingFileFailure({
+                if (!answered) promise.resolve(Json.failure("PERMISSION", "Maglev can't open that folder. Pick another one."))
+            }) {
+                val persisted = SafStorageManager.takePersistablePermission(c, tree) &&
+                    runCatching { SafStorageManager.hasPersistedPermission(c, tree) }.getOrDefault(false)
+                val path = SafStorageManager.treeToPosixPath(tree)
+                // Asked afresh: the access may have been given since this folder was last tried.
+                val direct = path != null && StorageManager.probeNow(File(path))
+                // A temporary grant can disappear before the staged file is ready to copy.
+                if (saves && !direct && !persisted) {
+                    promise.resolve(mapOf("cancelled" to true, "permissionPersisted" to false))
+                    return@launch
+                }
+                val mode = if (direct) "direct" else "staging"
+                val name = SafStorageManager.displayName(c, tree)
+                if (saves) StorageManager.saveCustomFolder(c, tree.toString(), if (direct) path else null, mode, name)
+                // Picking a folder, even the same one again, is how a copy that failed gets tried again.
+                val stagingPath = if (!saves && !direct && persisted) {
+                    try { StorageManager.bindPicked(c, tree) } catch (_: Exception) { null }
+                } else null
+                if (saves) EngineHost.forgetCopyNoAutoRetry()
+                // Settings can restore the same persisted grant used by a one-off copy.
+                if (persisted && (saves || direct || stagingPath != null)) EngineHost.retryPickedCopies(tree.toString())
+                if (saves) com.maglev.engine.storage.GalleryHide.apply(c) // the folder changed: re-check the .nomedia
+                answered = true
+                promise.resolve(
+                    linkedMapOf(
+                        "ok" to true,
+                        "uri" to tree.toString(),
+                        "displayName" to name,
+                        "mode" to mode,
+                        "path" to (if (direct) path else null),
+                        "permissionPersisted" to persisted,
+                        "stagingPath" to stagingPath,
+                    ),
+                )
+                if (saves) EngineHost.emitStorageStatus(probeTypes = true)
             }
-            val mode = if (direct) "direct" else "staging"
-            val name = SafStorageManager.displayName(c, tree)
-            if (saves) StorageManager.saveCustomFolder(c, tree.toString(), if (direct) path else null, mode, name)
-            // Picking a folder, even the same one again, is how a copy that failed gets tried again.
-            val stagingPath = if (!saves && !direct && persisted) {
-                try { StorageManager.bindPicked(c, tree) } catch (_: Exception) { null }
-            } else null
-            if (saves) EngineHost.forgetCopyNoAutoRetry()
-            // Settings can restore the same persisted grant used by a one-off copy.
-            if (persisted && (saves || direct || stagingPath != null)) EngineHost.retryPickedCopies(tree.toString())
-            if (saves) com.maglev.engine.storage.GalleryHide.apply(c) // the folder changed: re-check the .nomedia
-            promise.resolve(
-                linkedMapOf(
-                    "ok" to true,
-                    "uri" to tree.toString(),
-                    "displayName" to name,
-                    "mode" to mode,
-                    "path" to (if (direct) path else null),
-                    "permissionPersisted" to persisted,
-                    "stagingPath" to stagingPath,
-                ),
-            )
-            if (saves) EngineHost.emitStorageStatus(probeTypes = true)
         }
     }
 

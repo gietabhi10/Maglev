@@ -1,7 +1,7 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Stack, useFocusEffect } from 'expo-router';
-import { openLinksState, setOpenLinks } from 'maglev-engine';
+import { linkTapRoutingAvailable, openLinksState, setOpenLinks } from 'maglev-engine';
 import { textSizeCopy, browserTabs } from '../../constants/copy';
 import { browserSettingsCopy, searchEngineNames } from '../../constants/browserSettingsCopy';
 import { useTheme } from '../../context/ThemeContext';
@@ -9,9 +9,9 @@ import { ThemeColors, spacing, type } from '../../constants/theme';
 import { Button, IconButton, ListRow, RadioCard, StepSlider, Toggle } from '../../components/ui';
 import { SearchEngineSheet } from '../../components/settings/SearchEngineSheet';
 import { useEngineActions } from '../../context/EngineContext';
-import { Caption, Card, Section, SettingsPage } from '../../components/settings/SettingsParts';
+import { Caption, Card, ChipGroup, Section, SettingsPage } from '../../components/settings/SettingsParts';
 import { FocusAnchor, rowKey } from '../../components/settings/settingsFocus';
-import { TEXT_ZOOM_DEFAULT, TEXT_ZOOM_MAX, TEXT_ZOOM_MIN, TEXT_ZOOM_STEP, useBrowserPrefs } from '../../utils/prefs/browser';
+import { TOOLBAR_SHORTCUTS, TEXT_ZOOM_DEFAULT, TEXT_ZOOM_MAX, TEXT_ZOOM_MIN, TEXT_ZOOM_STEP, useBrowserPrefs } from '../../utils/prefs/browser';
 import { MAX_CUSTOM_ENGINES, SEARCH_ENGINES, SEARCH_TEMPLATES, customEngineId, hostOf, resolveEngine, type CustomEngine } from '../../utils/browserUrl';
 
 const UNDO_MS = 5000;
@@ -95,7 +95,7 @@ export default function BrowserGeneralSettings() {
       <Stack.Screen options={{ headerShown: false }} />
 
       <Section title={h.searchEngine} caption={browserSettingsCopy.general.engineCaption}>
-        <View accessibilityRole="radiogroup" style={s.radioGroup}>
+        <View accessibilityRole="radiogroup" accessibilityLabel={h.searchEngine} style={s.radioGroup}>
           {SEARCH_ENGINES.map((e) => (
             <FocusAnchor key={e} anchorKey={rowKey(searchEngineNames[e])}>
               <RadioCard
@@ -175,6 +175,11 @@ export default function BrowserGeneralSettings() {
       </Section>
 
       <Section title={browserTabs.groups.settingsSection}>
+        <ChipGroup label={copy.linkBehaviour} caption={linkTapRoutingAvailable() ? copy.linkBehaviourCaption : copy.linkBehaviourUnavailable} options={[
+          { value: 'current', label: copy.linkCurrent },
+          { value: 'new', label: copy.linkNew },
+          { value: 'ask', label: copy.linkAsk },
+        ]} value={prefs.linkBehaviour} onChange={(linkBehaviour) => setPrefs({ linkBehaviour })} />
         <Card>
           <ListRow
             title={browserTabs.groups.stripSetting}
@@ -194,6 +199,10 @@ export default function BrowserGeneralSettings() {
         </Card>
       </Section>
 
+      <Section title={h.toolbar}>
+        <ChipGroup label={copy.toolbarPosition} options={[{ value: 'top', label: copy.toolbarTop }, { value: 'bottom', label: copy.toolbarBottom }]} value={prefs.toolbarPosition} onChange={(toolbarPosition) => setPrefs({ toolbarPosition })} />
+        <ChipGroup label={copy.toolbarShortcut} options={TOOLBAR_SHORTCUTS.map((value) => ({ value, label: copy.shortcuts[value] }))} value={prefs.toolbarShortcut} onChange={(toolbarShortcut) => setPrefs({ toolbarShortcut })} />
+      </Section>
       <Section title={h.pages}>
         <Card>
           <ListRow
