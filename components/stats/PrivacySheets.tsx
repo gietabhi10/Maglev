@@ -84,7 +84,7 @@ export function PrivacySheets({ privacy, onClosePrivacy, forget, onCloseForget }
   const doForget = async () => {
     if (busy) return;
     setBusy(true);
-    let message = notices.statsForgotten;
+    let message: string = notices.statsForgotten;
     try {
       await forgetHistory();
     } catch {
