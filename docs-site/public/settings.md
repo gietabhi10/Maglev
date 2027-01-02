@@ -1,8 +1,8 @@
 # Maglev settings reference
 
-_Complete index of all 42 Settings screens and 280 options in Maglev for Android, with plain-English explanations and defaults._
+_Complete index of all 42 Settings screens and 281 options in Maglev for Android, with plain-English explanations and defaults._
 
-Use the search box at the top of the **Settings** tab in Maglev to jump directly to any option and highlight it. This page lists all 280 options across 42 screens.
+Use the search box at the top of the **Settings** tab in Maglev to jump directly to any option and highlight it. This page lists all 281 options across 42 screens.
 
 ## About
 
@@ -193,6 +193,7 @@ Use the search box at the top of the **Settings** tab in Maglev to jump directly
 
 | Option | Section | Notes |
 |---|---|---|
+| Link behaviour | Tabs | No note yet. |
 | Address bar position | Toolbar | Put the address bar at the top or bottom. Editing an address and finding text use the top of the screen. Default: Top. |
 | Toolbar shortcut | Toolbar | Pin Back, Forward, Home, New tab or Found beside the address. Pinning Found hides its floating button. Default: New tab. |
 | DuckDuckGo | Search engine | The default engine: searches with DuckDuckGo when you type words instead of an address. |
