@@ -8,7 +8,7 @@ import { useEngineActions } from '../../context/EngineContext';
 import { ThemeColors, spacing, type } from '../../constants/theme';
 import { signInCopy } from '../../constants/copy';
 import { haptic } from '../../constants/haptics';
-import { Button, ButtonPair, Dialog, ListRow, Sheet, Toggle } from '../ui';
+import { Banner, Button, ButtonPair, Dialog, ListRow, Sheet, Toggle } from '../ui';
 import { SiteStatusLine } from './SiteStatusLine';
 import { openSignInTab, signInStatusLabel } from '../../utils/signIn';
 import { SIGN_IN_SETTINGS_FAILED, isSignInWarning } from '../../utils/signInSettings';
@@ -63,6 +63,7 @@ export function SignInSiteSheet({ site, status, onClose, onChanged }: Props) {
   const handoff = useRef<object | null>(null);
   const [fresh, setFresh] = useState<{ site: string; word: SignInStatusWord; canSignIn: boolean; privateActive: boolean; playlistFirst: boolean } | null>(null);
   const [pending, setPending] = useState<'keep' | 'signOut' | 'playlist' | null>(null);
+  const [playlistError, setPlaylistError] = useState<string | null>(null);
   const busy = pending !== null;
   // The sheet and the dialogs keep their last site while they slide out.
   const lastSite = useRef('');
@@ -74,6 +75,7 @@ export function SignInSiteSheet({ site, status, onClose, onChanged }: Props) {
     if (!site) return;
     setStep('sheet');
     setFresh(null);
+    setPlaylistError(null);
     let cancelled = false;
     maglevEngine
       .signInStatus(site)
@@ -118,15 +120,16 @@ export function SignInSiteSheet({ site, status, onClose, onChanged }: Props) {
   const changePlaylistOrder = async (enabled: boolean) => {
     if (!site || busy || fresh?.site !== site) return;
     setPending('playlist');
+    setPlaylistError(null);
     try {
       const result = await maglevEngine.signInPlaylistFirst(site, enabled);
       if (result.ok) {
         setFresh(current => current?.site === site ? { ...current, playlistFirst: result.playlistFirst } : current);
       } else {
-        showNotice({ message: SIGN_IN_SETTINGS_FAILED });
+        setPlaylistError(SIGN_IN_SETTINGS_FAILED);
       }
     } catch {
-      showNotice({ message: SIGN_IN_SETTINGS_FAILED });
+      setPlaylistError(SIGN_IN_SETTINGS_FAILED);
     } finally {
       setPending(null);
     }
@@ -158,6 +161,7 @@ export function SignInSiteSheet({ site, status, onClose, onChanged }: Props) {
           {fresh && fresh.site === site ? (
             <PlaylistSignInChoice value={fresh.playlistFirst} disabled={busy} onChange={changePlaylistOrder} />
           ) : null}
+          {playlistError ? <Banner tone="danger" title={playlistError} /> : null}
           <Button label={signInCopy.stopUsing} disabled={busy} variant="secondary" fullWidth onPress={() => moveTo('stop')} />
           {fresh?.canSignIn ? (
             <ButtonPair>

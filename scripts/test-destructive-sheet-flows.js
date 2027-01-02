@@ -203,8 +203,8 @@ async function checkPlaylistChoice() {
     ui: { ...modules.ui, Toggle: 'Toggle', ListRow: 'ListRow' },
     'expo-router': { useRouter: () => ({}) },
     FloatingSheet: { afterSheetCloses: fn => fn() },
-    EngineContext: { useEngineActions: () => ({}) },
-    SiteStatusLine: {}, signIn: { signInStatusLabel: status => status }, signInSettings: { isSignInWarning: () => false },
+    EngineContext: { useEngineActions: () => ({ showNotice() {} }) },
+    SiteStatusLine: {}, signIn: { signInStatusLabel: status => status }, signInSettings: { isSignInWarning: () => false, SIGN_IN_SETTINGS_FAILED: 'Could not save' },
     copy: { signInCopy: { add: 'Add', playlistFirst: 'Sign in first', removeTitle: () => '',
       removeSignOutCaption: () => '', signInTo: () => '' } },
     'maglev-engine': { maglevEngine: bridge },
@@ -231,6 +231,9 @@ async function checkPlaylistChoice() {
   await edit.one('Toggle').onValueChange(false);
   assert.equal(edit.one('Toggle').value, false);
   assert.deepEqual(saved[1], ['second.example', false]);
+  bridge.signInPlaylistFirst = async () => ({ ok: false });
+  await edit.one('Toggle').onValueChange(true);
+  assert.equal(edit.one('Banner').title, 'Could not save', 'failed save is visible inside the sheet');
   edit.close();
 }
 

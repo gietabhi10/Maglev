@@ -12,7 +12,7 @@ import { haptic } from '../../constants/haptics';
 import { debridSettingsCopy as settingsCopy, debridSheetCopy as copy } from '../../constants/debridSettingsCopy';
 import { accountCheckCopy, DEBRID_NAMES, debridErrorCopy } from '../../utils/debridCopy';
 import { activeJobCount, isFreeTorBox, planText } from '../../utils/debridAccounts';
-import { Button, ButtonPair, Sheet, TextField } from '../ui';
+import { Banner, Button, ButtonPair, Sheet, TextField } from '../ui';
 import { useCopied } from '../motion';
 import { copiedCopy } from '../../constants/copy';
 import { decisionCopy } from '../../constants/decisionCopy';
@@ -77,6 +77,8 @@ export function DebridAccountSheet({
   const [attempt, setAttempt] = useState<SignInAttempt | null>(null);
   const [problem, setProblem] = useState<Problem>(null);
   const [problemText, setProblemText] = useState<string | null>(null);
+  const [codeError, setCodeError] = useState<string | null>(null);
+  const [disconnectError, setDisconnectError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [key, setRenderedKey] = useState('');
   const keyDraft = useRef('');
@@ -113,6 +115,8 @@ export function DebridAccountSheet({
 
   useLayoutEffect(() => {
     setMoving(false);
+    setCodeError(null);
+    setDisconnectError(null);
     return () => { handoff.current = null; };
   }, [visible, service]);
   const moveToConfirm = (next: typeof confirm) => {
@@ -246,19 +250,21 @@ export function DebridAccountSheet({
 
   const copyCode = async () => {
     if (!session) return;
+    setCodeError(null);
     try {
       await Clipboard.setStringAsync(session.userCode);
       haptic('done');
       // The button turns into a check, so there is no toast.
       flashCode(copiedCopy.code(word));
     } catch {
-      showNotice({ message: copy.copyFailed }, 3000);
+      setCodeError(copy.copyFailed);
     }
   };
   const openService = () => {
     if (!session) return;
+    setCodeError(null);
     haptic('tap');
-    Linking.openURL(session.verifyUrl).catch(() => showNotice({ message: copy.openFailed(name) }, 4000));
+    Linking.openURL(session.verifyUrl).catch(() => setCodeError(copy.openFailed(name)));
   };
 
   const saveKey = async () => {
@@ -319,6 +325,7 @@ export function DebridAccountSheet({
     cancelSession();
     const ticket = generation.current;
     const jobs = confirm.jobs;
+    setDisconnectError(null);
     setBusy(true);
     const res = await maglevEngine.debridDisconnect(service);
     disconnectInFlight.current = false;
@@ -329,7 +336,7 @@ export function DebridAccountSheet({
       setConfirm({ jobs });
       if (res.code === 'CANCELLED') return;
       haptic('fail');
-      showNotice({ message: copy.disconnectFailed }, 4000);
+      setDisconnectError(copy.disconnectFailed);
       return;
     }
     setConfirm(null);
@@ -403,6 +410,7 @@ export function DebridAccountSheet({
 
           {view === 'code' && session ? (
             <>
+              {codeError ? <Banner tone="danger" title={codeError} /> : null}
               <Text style={s.text}>{copy.openBody(name, word)}</Text>
               <Text selectable style={s.code} accessibilityLabel={`${word} ${session.userCode.split('').join(' ')}`}>
                 {session.userCode}
@@ -489,6 +497,7 @@ export function DebridAccountSheet({
 
       <Sheet visible={visible && !moving && !!confirm} onClose={closeConfirm} title={copy.disconnectTitle(name)}>
         <View style={s.body}>
+          {disconnectError ? <Banner tone="danger" title={disconnectError} /> : null}
           <Text style={s.text}>{copy.disconnectBody(name)}</Text>
           {confirm && confirm.jobs > 0 ? <Text style={s.text}>{copy.disconnectJobs(confirm.jobs, name)}</Text> : null}
           <ButtonPair>
