@@ -460,7 +460,8 @@ async function main() {
     && /openSession\(sessionId, hostOf\(t\.url\), t\.url, opensUp\(params\.why\)\)/.test(br) && /return !!t && !t\.asSet;/.test(tabs)
     && /child: true, download, asSet \}/.test(tabs)
     && /if \(phase === 'taken' \|\| phase === 'stopped'\) \{\s+h\.ask\.close\(\);\s+keepOwnSettings\(d\.id\);\s+\}/.test(hook) && (hook.match(/keepOwnSettings\(/g) ?? []).length === 1 && /function keepOwnSettings\(download: string\)[\s\S]{0,300}t\.download === download && !t\.asSet[\s\S]{0,120}asSet: true/.test(tabs));
-  check('the tab stays a normal one either way', /privateMode=\{prefs\.privateBrowsing && !signInForTab\(t\.id\)\}/.test(br));
+  check('the sign-in tab stays normal even while the private session is on', /privateMode=\{t\.private === true && !signInForTab\(t\.id\)\}/.test(br) &&
+    /linkBehaviour=\{signInForTab\(t\.id\) \? 'current' : prefs\.linkBehaviour\}/.test(br));
   check('a try from before the page was opened again is waited for', /ready: \(\) => askEnded\(downloadId\)/.test(hook) && /sendAsk\(downloadId, \(\) => refreshDownloadUrl\(/.test(hook));
   check('a tap that never reached the site keeps the words the engine has for it', /onTapFailed\(step\.failed, step\.message\)/.test(hook) && /probeErrorView\(code, message, null, 'sheet'\)\.body/.test(br));
   check('no timers but those after a busy site: the one look, and its words', !/setTimeout|setInterval/.test(read('utils/browser/sessionHandOff.ts')) && !/setInterval/.test(hook) && (hook.match(/setTimeout/g) ?? []).length === 1 && /later: \(ms, fn\) => \{\s+const t = setTimeout\(fn, ms\);\s+return \(\) => clearTimeout\(t\);/.test(hook));

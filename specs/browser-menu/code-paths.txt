@@ -1,1 +1,5 @@
 app/browser.tsx
+app/settings/browser-general.tsx
+utils/prefs/browser.ts
+modules/maglev-engine/src/MaglevBrowser.tsx
+modules/maglev-engine/android/src/main/java/com/maglev/engine/browser/MaglevBrowserView.kt

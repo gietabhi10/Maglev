@@ -143,6 +143,8 @@ export type BrowserNoteEvent =
   | { note: 'interruptedDownload'; ticket: string; expiresAt: number }
   | { note: 'drm' | 'blob' | 'fileBusy' | 'fileFailed' | 'fileTooBig' | 'fileNoSpace' | 'archiveStopped' };
 
+export type BrowserLinkBehaviour = 'current' | 'new' | 'ask';
+export type BrowserLinkTapEvent = { url: string; tabId: string; documentId: string };
 export type PopupKind = 'window' | 'redirect' | 'app';
 /** Open `url` in a new foreground tab with this tab as its opener. `gesture` is true for a tapped link or `window.open`. */
 export type BrowserNewWindowEvent = { url: string; gesture: boolean };
@@ -233,6 +235,7 @@ export type MaglevBrowserProps = {
   /** Private browsing: the page cache is bypassed while true. */
   privateMode?: boolean;
   mediaInspection?: boolean;
+  linkBehaviour?: BrowserLinkBehaviour;
   previewDocument?: string;
   showSiteIcons?: boolean;
   /** Pull down at the top of a page to reload it. Default true. */
@@ -264,6 +267,7 @@ export type MaglevBrowserProps = {
   onRefused?: (e: BrowserRefusedEvent) => void;
   onCrashed?: () => void;
   onPageNote?: (e: BrowserNoteEvent) => void;
+  onLinkTap?: (e: BrowserLinkTapEvent) => void;
   onNewWindow?: (e: BrowserNewWindowEvent) => void;
   onPopupRequest?: (e: BrowserPopupRequestEvent) => void;
   onPopupBlocked?: (e: BrowserPopupBlockedEvent) => void;
@@ -349,6 +353,7 @@ type NativeProps = {
   textZoom?: number;
   privateMode?: boolean;
   mediaInspection?: boolean;
+  linkBehaviour?: BrowserLinkBehaviour;
   previewDocument?: string;
   showSiteIcons?: boolean;
   pullToRefresh?: boolean;
@@ -372,6 +377,7 @@ type NativeProps = {
   onRefused?: (e: NativeEvent<BrowserRefusedEvent>) => void;
   onCrashed?: (e: NativeEvent<object>) => void;
   onPageNote?: (e: NativeEvent<BrowserNoteEvent>) => void;
+  onLinkTap?: (e: NativeEvent<BrowserLinkTapEvent>) => void;
   onNewWindow?: (e: NativeEvent<BrowserNewWindowEvent>) => void;
   onPopupRequest?: (e: NativeEvent<BrowserPopupRequestEvent>) => void;
   onPopupBlocked?: (e: NativeEvent<BrowserPopupBlockedEvent>) => void;
@@ -422,6 +428,15 @@ export function webViewAvailable(): boolean {
     return Native.webViewAvailable() !== false;
   } catch {
     return true;
+  }
+}
+
+/** True when Android can prove a tapped link in the WebView's isolated world. */
+export function linkTapRoutingAvailable(): boolean {
+  try {
+    return !viewFailed && typeof Native?.linkTapRoutingAvailable === 'function' && Native.linkTapRoutingAvailable() === true;
+  } catch {
+    return false;
   }
 }
 
@@ -569,7 +584,7 @@ const NOT_ANSWERED: PasswordReply<BrowserBoxAnswer> = { ok: true, accepted: fals
 const answered = (reply: Promise<PasswordReply<BrowserBoxAnswer>> | undefined) => (reply ? reply.catch(() => NOT_ANSWERED) : Promise.resolve(NOT_ANSWERED));
 
 export const MaglevBrowser = React.forwardRef<MaglevBrowserRef, MaglevBrowserProps>(function MaglevBrowser(
-  { onHttpAuth, onPasswordFill, onPasswordCharge, onPage, onFound, onPlayingMedia, onBlockedCount, onDownloadRequest, onMagnet, onRefused, onCrashed, onPageNote, onNewWindow, onPopupRequest, onPopupBlocked, onLongPress, onFindResult, onMediaHit, onReloadState, onBlockedPage, onLoadError, ...rest },
+  { onHttpAuth, onPasswordFill, onPasswordCharge, onPage, onFound, onPlayingMedia, onBlockedCount, onDownloadRequest, onMagnet, onRefused, onCrashed, onPageNote, onLinkTap, onNewWindow, onPopupRequest, onPopupBlocked, onLongPress, onFindResult, onMediaHit, onReloadState, onBlockedPage, onLoadError, ...rest },
   ref,
 ) {
   const nativeRef = React.useRef<MaglevBrowserRef | null>(null);
@@ -649,6 +664,7 @@ export const MaglevBrowser = React.forwardRef<MaglevBrowserRef, MaglevBrowserPro
       onRefused={onRefused ? (e) => onRefused(e.nativeEvent) : undefined}
       onCrashed={onCrashed ? () => onCrashed() : undefined}
       onPageNote={onPageNote ? (e) => onPageNote(e.nativeEvent) : undefined}
+      onLinkTap={onLinkTap ? (e) => onLinkTap(e.nativeEvent) : undefined}
       onNewWindow={onNewWindow ? (e) => onNewWindow(e.nativeEvent) : undefined}
       onPopupRequest={onPopupRequest ? (e) => onPopupRequest(e.nativeEvent) : undefined}
       onPopupBlocked={onPopupBlocked ? (e) => onPopupBlocked(e.nativeEvent) : undefined}

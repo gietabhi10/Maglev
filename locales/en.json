@@ -1028,7 +1028,21 @@
     "menu": {
       "tools": "Page tools",
       "site": "Site controls",
-      "library": "Library"
+      "library": "Bookmarks, history & passwords",
+      "newPrivateTab": "New private tab",
+      "leavePrivate": "Leave private browsing",
+      "siteProtections": "Site protections"
+    },
+    "linkChoice": {
+      "title": "Open link",
+      "currentTab": "Open in this tab",
+      "newTab": "Open in a new tab",
+      "privateTab": "Open in a private tab",
+      "group": "Open in a group",
+      "groupTitle": "Choose a group",
+      "noGroups": "No tab groups yet.",
+      "done": "Done",
+      "privateBody": "Your regular tabs are put aside. This link opens in a new private tab after you switch."
     },
     "mediaMenuTitle": {
       "video": "Video",
@@ -1237,6 +1251,12 @@
         "httpsFirstSubtitle": "Opens the secure version of a site first, and falls back to http if it fails."
       },
       "general": {
+        "linkBehaviour": "Link behaviour",
+        "linkBehaviourCaption": "Applies to supported links in regular tabs. Some links and sign-in pages stay in the current tab.",
+        "linkBehaviourUnavailable": "This device can't change how links open. Your choice is saved for a supported device.",
+        "linkCurrent": "Open in current tab",
+        "linkNew": "Open in new tab",
+        "linkAsk": "Ask every time",
         "toolbarPosition": "Address bar position",
         "toolbarShortcut": "Toolbar shortcut",
         "toolbarTop": "Top",

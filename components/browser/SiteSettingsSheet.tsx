@@ -15,6 +15,7 @@ export type SitePopupMode = 'ask' | 'allow' | 'block';
 export interface SiteSettingsSheetProps {
   visible: boolean;
   onClose: () => void;
+  onBack?: () => void;
   host: string;
   /** https page. Shown as "Secure connection" or "Not secure". */
   secure?: boolean;
@@ -32,6 +33,7 @@ export interface SiteSettingsSheetProps {
   onToggleAds: () => void;
   /** Ends the current visit-only exemption without adding the site to Allowed sites. */
   onEndVisitExempt: () => void;
+  onStartVisitExempt?: () => void;
   /** The site "Allow cookies from other sites" is on for here, if any. */
   cookieSite?: string;
   /** Left out where the switch would do nothing. */
@@ -52,6 +54,7 @@ export interface SiteSettingsSheetProps {
 export function SiteSettingsSheet({
   visible,
   onClose,
+  onBack,
   host,
   secure,
   tabId,
@@ -64,6 +67,7 @@ export function SiteSettingsSheet({
   adsBlockedCount,
   onToggleAds,
   onEndVisitExempt,
+  onStartVisitExempt,
   cookieSite,
   onToggleCookies,
   popupMode,
@@ -83,7 +87,7 @@ export function SiteSettingsSheet({
     { value: 'block', title: c.block, hint: c.blockHint, icon: 'close' },
   ];
   return (
-    <Sheet visible={visible} onClose={onClose} title={c.title} stableHeight>
+    <Sheet visible={visible} onClose={onClose} onLeadingBack={onBack} onBack={onBack ? () => { onBack(); return true; } : undefined} title={c.title} stableHeight>
       <View style={styles.head}>
         <View style={styles.tile}>
           <PixelIcon name={secure == null ? 'shield' : secure ? 'lock' : 'warning'} size={20} color={secure == null ? colors.textMuted : secure ? colors.accentText : colors.warning} />
@@ -124,6 +128,10 @@ export function SiteSettingsSheet({
             }
           />
         </>
+      ) : null}
+
+      {onStartVisitExempt ? (
+        <ListRow icon="shield" title={pageMenuCopy.reloadWithout} subtitle={pageMenuCopy.reloadWithoutLine} onPress={onStartVisitExempt} />
       ) : null}
 
       {onToggleCookies ? (

@@ -409,7 +409,8 @@ async function main() {
     const compile = code => ts.transpileModule(code, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
     const br = read('app/browser.tsx'), add = read('app/add-download.tsx');
     const pickCode = compile(br.slice(br.indexOf('  const openFoundFile ='), br.indexOf('  const copy = async', br.indexOf('  const openFoundFile ='))) + '\npickFile(item)');
-    const guardCode = compile(br.slice(br.indexOf('  const downloadHandoff ='), br.indexOf('  const targetVisit =')) + '\nafterDownloadSheet');
+    const guardCode = compile(br.slice(br.indexOf('  const downloadHandoff ='), br.indexOf('  const showLinkMenu =')) +
+      br.slice(br.indexOf('  const afterDownloadSheet ='), br.indexOf('  const targetVisit =')) + '\nafterDownloadSheet');
     const tryHandoff = (change) => {
       const state = { id: 'tab', view: 'browser', private: false, page: { url: video, documentId: 'id', session: 'browser-session' } };
       const screenUp = { current: true }, activeIdRef = { current: 'tab' }, tabs = { ref: { current: state } };
@@ -1030,7 +1031,7 @@ async function main() {
     check('blocking: off for an allowed site, and a tap takes it off the list', is(true, false, false, 'site') && is(true, true, false, 'site'));
     check('blocking: off for a visit, and a tap ends the visit instead of allowing the site for good', is(false, true, false, 'visit'));
     const screen = read('app/browser.tsx');
-    check('blocking: the menu tile and Site settings show and do the same', /active: prefs\.adBlock && blockingHere\.on,/.test(screen) && /const toggleAdsFromMenu = \(\) => \{\s+if \(blockingHere\.tap === 'visit'\) return setVisitExempt\(false\);\s+toggleAds\(\);/.test(screen)
+    check('blocking: the menu tile reflects the Site settings switch and opens it', /active: prefs\.adBlock && blockingHere\.on,/.test(screen) && /key: 'site',[\s\S]*?onPress: \(\) => \{\s*setMenuOpen\(false\);\s*afterDownloadSheet\(\(\) => \{[\s\S]*?setSiteOpen\(true\)/.test(screen)
       && /const blocking = siteBlocking\(adsAllowed, visitExempt\);[\s\S]*value=\{blocking\.on\}\s+onValueChange=\{blocking\.tap === 'visit' \? onEndVisitExempt : onToggleAds\}/.test(read('components/browser/SiteSettingsSheet.tsx')));
     // One reload for both switches: the site they were flipped on is the one looked up, once the new lists reached the view.
     const close = (/const closeSiteSettings = [\s\S]*?\n  \};/.exec(screen) || [''])[0];

@@ -48,7 +48,7 @@ function openFrame(assemble, world = 'maglevSniff', bind = 'A', top = false) {
     (o.t === 'p' ? said : other).push(o);
   } };
   const add = (into) => (type, fn, capture) => {
-    assert.strictEqual(capture, true, 'listener for ' + type + ' must use capture phase');
+    assert.strictEqual(capture, type === 'click' ? undefined : true, 'listener for ' + type + ' uses the intended phase');
     (into[type] = into[type] || []).push(fn);
   };
   const win = { [world]: channel, addEventListener: add(winOn) };

@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
- * Builds components/icons.generated.ts from the pixelarticons SVGs (MIT, devDependency only).
+ * Builds components/icons.generated.ts from Pixelarticons SVGs and local 24×24 pixel variants.
  * Run: node scripts/gen-icons.js
- * To change an icon, edit MAP below and re-run. Fails loudly if a file is missing.
+ * Edit the source mapping or local paths below, then rerun. Fails loudly if a file is missing.
  */
 const fs = require('fs');
 const path = require('path');
@@ -126,6 +126,12 @@ const MAP = {
   'grid-3x2': 'grid-3x2',
 };
 
+// Maglev variants on the same pixel grid. The filled bookmark follows the outline's stepped silhouette.
+const LOCAL_PATHS = {
+  'bookmark-filled': 'M6 2h12v2h2v18h-2v-2h-2v-2h-2v-2h-4v2H8v2H6v2H4V4h2z',
+  'private-mask': 'M7 2h10v2H7zM5 4h2v4H5zm12 0h2v4h-2zM3 8h18v2H3zm-1 4h20v7h-2v2h-6v-2h-4v2H4v-2H2zm3 2v3h4v-3zm10 0v3h4v-3z',
+};
+
 const out = {};
 for (const [name, file] of Object.entries(MAP)) {
   const p = path.join(SVG_DIR, `${file}.svg`);
@@ -141,12 +147,14 @@ for (const [name, file] of Object.entries(MAP)) {
   out[name] = ds.join('');
 }
 
+Object.assign(out, LOCAL_PATHS);
+
 const body = Object.keys(out)
   .map((k) => `  ${JSON.stringify(k)}: ${JSON.stringify(out[k])},`)
   .join('\n');
 fs.writeFileSync(
   OUT,
-  `// generated — run node scripts/gen-icons.js\n// Source: pixelarticons 2.4.2 (MIT), see assets/licenses/pixelarticons-LICENSE\n` +
+  `// generated — run node scripts/gen-icons.js\n// Source: pixelarticons 2.4.2 (MIT), see assets/licenses/pixelarticons-LICENSE, and local Maglev variants\n` +
     `/* eslint-disable */\nexport const ICON_VIEWBOX = 24;\n\nexport const ICON_PATHS = {\n${body}\n} as const;\n`,
 );
 console.log(`wrote ${path.relative(process.cwd(), OUT)} (${Object.keys(out).length} icons)`);

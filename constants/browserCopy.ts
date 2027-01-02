@@ -64,7 +64,13 @@ export const browserCopy = defineCopy('browser', {
     found: msg<{ count: number }>('Found {{count}}'),
     privateTabs: msg<{ label: string }>('Private, {{label}}'),
   },
-  menu: { tools: 'Page tools', site: 'Site controls', library: 'Library' },
+  menu: { tools: 'Page tools', site: 'Site controls', library: 'Bookmarks, history & passwords',
+    newPrivateTab: 'New private tab', leavePrivate: 'Leave private browsing', siteProtections: 'Site protections' },
+  linkChoice: {
+    title: 'Open link', currentTab: 'Open in this tab', newTab: 'Open in a new tab', privateTab: 'Open in a private tab',
+    group: 'Open in a group', groupTitle: 'Choose a group', noGroups: 'No tab groups yet.', done: 'Done',
+    privateBody: 'Your regular tabs are put aside. This link opens in a new private tab after you switch.',
+  },
   mediaMenuTitle: { video: 'Video', audio: 'Audio', image: 'Image' },
   mediaMenu: {
     saveImage: 'Save image',

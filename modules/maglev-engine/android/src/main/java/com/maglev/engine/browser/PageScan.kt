@@ -2223,9 +2223,40 @@ object StreamSniff {
       blobSent = false;
       earlyBlob = false;
     }
+    var linkOwner = '';
+    function linkAddress(event){
+      if (!event.isTrusted || event.defaultPrevented || event.button !== 0 ||
+          event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return '';
+      var path = event.composedPath(), link;
+      for (var i = 0; i < path.length; i++) {
+        var node = path[i];
+        if (node instanceof HTMLAnchorElement) { link = node; break; }
+        if (node && (node.tagName === 'BUTTON' || node.tagName === 'INPUT')) return '';
+      }
+      if (!link || !link.hasAttribute('href') || link.hasAttribute('download') || link.hasAttribute('ping') ||
+          link.hasAttribute('referrerpolicy') || link.relList.contains('noreferrer')) return '';
+      var base = document.querySelector('base[target]');
+      var target = link.getAttribute('target') || (base && base.getAttribute('target')) || '_self';
+      if (target.toLowerCase() !== '_self') return '';
+      var href = link.href;
+      if (href.length > 2048 || (link.protocol !== 'http:' && link.protocol !== 'https:') ||
+          link.username || link.password || href.split('#', 1)[0] === window.location.href.split('#', 1)[0]) return '';
+      return href;
+    }
+    // The page's own world never receives a link grant. Observe only; the native navigation still decides.
+    if ('$obj' !== '$PAGE_OBJECT' && window === window.top && typeof window.addEventListener === 'function') window.addEventListener('click', function(event){
+      if (!linkOwner || linkOwner !== owner || detached || holding) return;
+      var href = linkAddress(event);
+      if (href) post.call(h, 'link-tap:' + owner + ':' + href);
+    });
     h.onmessage = function(event){
       var generation = event.data;
       if (typeof generation !== 'string') return;
+      if (generation.indexOf('link-taps:') === 0) {
+        if (generation === 'link-taps:off:' + owner) linkOwner = '';
+        else if (owner && generation === 'link-taps:on:' + owner) linkOwner = owner;
+        return;
+      }
       if (generation.indexOf('withdraw:') === 0) {
         if (generation === 'withdraw:' + owner && stopDeclarations) stopDeclarations();
         return;

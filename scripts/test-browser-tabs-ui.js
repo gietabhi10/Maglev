@@ -20,11 +20,13 @@ const opener = read('utils/browser/openBrowser.ts');
 const sw = read('components/browser/TabSwitcher.tsx');
 check('link grouping goes directly from LinkMenu to the tab store without a setup sheet',
   scr.includes('const openLinkInGroup = useCallback(') && scr.includes('tabs.openInGroup(activeIdRef.current, url)') &&
-  scr.includes('? openLinkInGroup : undefined') && !scr.includes('<GroupSheet'));
+  /openInGroup=\{tab &&[^\n]*\n\s*\? \(url\) => \{ if \(linkMenuCurrent\?\.\(\)\) openLinkInGroup\(url\); \} : undefined\}/.test(scr) && !scr.includes('<GroupSheet'));
 check('the group strip uses the same plain plus as the group page',
   read('components/browser/GroupStrip.tsx').includes('icon="plus" accessibilityLabel={G.newTabInLabel(group.name)}'));
 const preview = read('components/browser/TabPreviewCard.tsx');
 const menu = read('components/browser/LinkMenu.tsx');
+const choice = read('components/browser/LinkChoiceSheet.tsx');
+const privateDialog = read('components/browser/PrivateModeDialog.tsx');
 const card = read('components/browser/PopupCard.tsx');
 const set = read('app/settings/browser-blocking.tsx');
 const popupSites = read('app/settings/browser-popup-sites.tsx');
@@ -116,6 +118,31 @@ check('closing one or all offers Undo for 5 s', /UNDO_MS = 5000/.test(scr) && /b
 check('the X and menu targets are IconButtons (44 px)', /<IconButton[\s\S]{0,60}icon="close"/.test(sw) && /<IconButton icon="more"/.test(sw));
 
 console.log('long-press menu');
+check('ordinary taps use the saved link choice only on the owning, current document',
+  /linkBehaviour=\{signInForTab\(t\.id\) \? 'current' : prefs\.linkBehaviour\}/.test(scr) && /onLinkTap: \(id, e\) =>/.test(scr) &&
+  /e\.tabId === id/.test(view) && /e\.documentId/.test(scr) && /activeIdRef\.current/.test(scr));
+check('new opens a tab, while Ask holds a source-bound choice until a button is pressed',
+  /const behaviour = getBrowserPrefs\(\)\.linkBehaviour/.test(scr) &&
+  /if \(behaviour === 'new'\) openNewLinkTab\(e\.url, id\);\s*else \{\s*undecidedLink\.current = sequence;\s*setLinkChoice\(\{ url: e\.url, isCurrent, sequence \}\)/.test(scr) &&
+  /const visit = downloadVisit\(\)/.test(scr) && /<LinkChoiceSheet/.test(scr));
+check('the Ask card cancels without a navigation and choosing a group needs Done',
+  /onClose=\{onClose\}/.test(choice) && /onClose=\{cancelLinkChoice\}/.test(scr) &&
+  /linkSequence\.current\+\+;\s*setLinkChoice\(null\)/.test(scr) &&
+  /onPress=\{\(\) => setChoosingGroup\(true\)\}/.test(choice) &&
+  /label=\{copy\.done\} disabled=\{choosingGroup && !valid\}/.test(choice) &&
+  /if \(!choosingGroup\) onClose\(\);\s*else if \(valid\) onGroup\(selected \|\| undefined\)/.test(choice));
+check('Open link has Done, while only the group child has Back to choices',
+  /onLeadingBack=\{choosingGroup \? \(\) => setChoosingGroup\(false\) : undefined\}/.test(choice) &&
+  /if \(!choosingGroup\) return false;\s*setChoosingGroup\(false\);\s*return true;/.test(choice) &&
+  /if \(!choosingGroup\) onClose\(\)/.test(choice));
+check('private link confirmation commits isolation before opening and rechecks its source',
+  /askPrivateTab\(/.test(scr) && /request\.isCurrent\(\)/.test(privateDialog) &&
+  /updateBrowserPrefs\(\{ privateBrowsing \}\)/.test(privateDialog) &&
+  /if \(privateBrowsing\) request\?\.onEntered\(\)/.test(privateDialog) &&
+  /privateTabRequest = null/.test(privateDialog));
+check('long press offers a full link menu independently of the tap preference',
+  /openInCurrent/.test(menu) && /openInPrivate/.test(menu) &&
+  /openInTab=\{\(url, background\) => \{ if \(linkMenuCurrent\?\.\(\)\) openLinkInTab\(url, background\); \}\}/.test(scr) && /onLongPress: \(id, e\) =>/.test(scr));
 check('is a FloatingSheet titled with the middle-truncated address', /<FloatingSheet visible=\{target != null\}/.test(menu) && /middleTruncate\(/.test(menu));
 check('link rows', ['openNewTab', 'openBackground', 'copyLink', 'downloadLink', 'shareLink'].every((k) => new RegExp(`L\\.${k}\\b`).test(menu)));
 check('image rows', ['openImageNewTab', 'downloadImage', 'copyImageLink', 'shareImageLink'].every((k) => new RegExp(`L\\.${k}\\b`).test(menu)));
@@ -124,9 +151,10 @@ check('magnet: Add torrent and Copy link only', /startsWith\('magnet:'\)[\s\S]{0
 check('copy uses expo-clipboard, share uses Share', /Clipboard\.setStringAsync/.test(menu) && /Share\.share/.test(menu));
 check('Download goes through the found-file download card', /downloadLink/.test(scr) && /openTarget\(\{\s*url,\s*name: nameFromUrl\(url\)/.test(scr) && /<FoundDownloadSheet target=\{target\}/.test(scr));
 check('Open in background tab opens asleep and offers Switch', /background/.test(scr) && /browserTabs\.openedInNewTab/.test(scr) && /actionLabel: browserTabs\.switchTo/.test(scr));
-check('a magnet goes to the add-torrent route', /addTorrent=\{\(uri\) => afterDownloadSheet\(\(\) => toAddTorrent\(uri\)\)\}/.test(scr));
+check('a magnet goes to the add-torrent route only while its source is current', /addTorrent=\{\(uri\) => afterDownloadSheet\(\(\) => \{ if \(linkMenuCurrent\?\.\(\)\) toAddTorrent\(uri\); \}\)\}/.test(scr));
 check('a tab switch closes the menu', /setLinkTarget\(null\);\s*setUndo\(null\);\s*\}, \[activeId\]\)/.test(scr));
-check('only the active tab opens the menu', /if \(id === activeIdRef\.current\) setLinkTarget\(e\)/.test(scr));
+check('only the active tab opens the menu and its visit stays current', /if \(id === activeIdRef\.current\) showLinkMenu\(e\)/.test(scr) &&
+  /const showLinkMenu = \(target: BrowserLongPressEvent\) => \{\s*const current = downloadVisit\(\);\s*if \(!current\(\)\) return;/.test(scr));
 
 console.log('pop-up card');
 check('is a FloatingSheet with a title per kind', /<FloatingSheet visible=\{prompt != null\}/.test(card) && /browserTabs\.popup\.windowTitle/.test(card) && /browserTabs\.popup\.redirectTitle/.test(card) && /browserTabs\.popup\.appTitle/.test(card));
@@ -145,7 +173,11 @@ const back = scr.slice(scr.indexOf('const handleBack'), scr.indexOf('useFocusEff
 check('goBack, close-and-switch to the opener, or leave', /next === 'goBack'/.test(back) && /next === 'leave'\) \{[\s\S]*?return false/.test(back) && /tabs\.close\(activeId, \{ offerUndo: false \}\)/.test(back));
 check('order: address bar, switcher, menu, pop-up card, then the tab', ['editing', 'switcherOpen', 'linkTarget', 'prompt', 'backTarget'].map((k) => back.indexOf(k)).every((v, i, a) => v >= 0 && (i === 0 || v > a[i - 1])));
 
-check('menu groups secondary actions and handles Back', /menuSection === 'root'/.test(scr) && /setMenuSection\('tools'\)/.test(scr) && /setMenuSection\('site'\)/.test(scr) && /setMenuSection\('library'\)/.test(scr) && /onBack=\{\(\) => \{[\s\S]*?setMenuSection\('root'\)/.test(scr) && /menuSection === 'root'[\s\S]*?findCopy\.menuRow[\s\S]*?pageMenuCopy\.desktopSite/.test(scr));
+check('site and library open their own sheets and their Back returns to the menu',
+  /setSiteOpen\(true\)/.test(scr) && /setLibraryOpen\(true\)/.test(scr) &&
+  /onLeadingBack=\{backFromLibrary\}/.test(scr) && /onBack=\{\(\) => \{ backFromLibrary\(\); return true; \}\}/.test(scr) &&
+  /onBack=\{siteMenuOrigin\.current \? \(\) => closeSiteSettings\(true, true\) : undefined\}/.test(scr) &&
+  /if \(backToParent && fromMenu\) afterDownloadSheet\(\(\) => setMenuOpen\(true\)\)/.test(scr));
 
 console.log('This page menu');
 const site = read('components/browser/SiteSettingsSheet.tsx');
@@ -174,7 +206,10 @@ const recent = read('components/browser/StartPage.tsx'); // the Recent list now 
 check('⋮ is enabled on a blank tab (gated on ready, not on a page)', browserCopy.address.more === 'More' &&
   /accessibilityLabel=\{bc\.address\.more\}[\s\S]{0,40}disabled=\{!ready\}/.test(scr) && !/accessibilityLabel=\{bc\.address\.more\}[\s\S]{0,40}disabled=\{!hasPage\}/.test(scr));
 check('with no page the sheet is titled Browser', /hasPage \? historyCopy\.menuTitlePage : historyCopy\.menuTitleBlank/.test(scr) && historyCopy.menuTitleBlank === 'Browser');
-check('page tools and site controls require a page; library remains available on a blank tab', browserCopy.menu.tools === 'Page tools' && browserCopy.menu.site === 'Site controls' && browserCopy.menu.library === 'Library' && /hasPage \? <ListRow icon="file-doc" title=\{bc\.menu\.tools\}/.test(scr) && /hasPage \? <ListRow icon="shield" title=\{bc\.menu\.site\}/.test(scr) && /<ListRow icon="bookmark" title=\{bc\.menu\.library\}/.test(scr) && /menuSection === 'library'[\s\S]*?bookmarkCopy\.menuRow[\s\S]*?historyCopy\.menuRow[\s\S]*?pageMenuCopy\.browserSettings/.test(scr));
+check('page tools stay disabled without a page; library remains available on a blank tab',
+  /disabled: !hasPage/.test(scr) && /savePageRow\(\{ webPage: isWebPage/.test(scr) &&
+  /title=\{bc\.menu\.library\}/.test(scr) && /visible=\{libraryOpen\}/.test(scr) &&
+  /title=\{bookmarkCopy\.menuRow\}/.test(scr) && /title=\{historyCopy\.menuRow\}/.test(scr));
 check('a blank tab shows the start page (Recent folded in, with its own empty state)', /<StartPage[\s\S]{0,200}onOpen=/.test(scr) && /<EmptyBlock icon="bookmark"/.test(recent));
 check('Recent lists 6 from history, refreshes on change, and links to the History screen', /listHistory\(\{ limit: HISTORY_SAMPLE \}\)/.test(recent) && /START_RECENT_LIMIT = 6/.test(recent) && /useHistoryVersion\(\)/.test(recent) && /\/browser-history/.test(recent) && /bookmarkCopy\.seeAll/.test(recent));
 check('Recent shows nothing when Save history is off or the store fails', /saveHistory/.test(recent) && /\(\) => live && setRows\(\[\]\)/.test(recent));

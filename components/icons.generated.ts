@@ -1,5 +1,5 @@
 // generated — run node scripts/gen-icons.js
-// Source: pixelarticons 2.4.2 (MIT), see assets/licenses/pixelarticons-LICENSE
+// Source: pixelarticons 2.4.2 (MIT), see assets/licenses/pixelarticons-LICENSE, and local Maglev variants
 /* eslint-disable */
 export const ICON_VIEWBOX = 24;
 
@@ -103,4 +103,6 @@ export const ICON_PATHS = {
   "smartphone": "M6 2h12v2H6zm0 18h12v2H6zM4 4h2v16H4zm14 0h2v16h-2zm-7 13h2v2h-2z",
   "card-text": "M6 8h12v2H6zm0 4h8v2H6zM4 4h16v2H4zm0 14h16v2H4zM2 6h2v12H2zm18 0h2v12h-2z",
   "grid-3x2": "M4 2h16v2H4zm0 18h16v2H4zM2 4h2v16H2zm18 0h2v16h-2zM4 11h16v2H4zM8 4h2v16H8zm6 0h2v16h-2z",
+  "bookmark-filled": "M6 2h12v2h2v18h-2v-2h-2v-2h-2v-2h-4v2H8v2H6v2H4V4h2z",
+  "private-mask": "M7 2h10v2H7zM5 4h2v4H5zm12 0h2v4h-2zM3 8h18v2H3zm-1 4h20v7h-2v2h-6v-2h-4v2H4v-2H2zm3 2v3h4v-3zm10 0v3h4v-3z",
 } as const;

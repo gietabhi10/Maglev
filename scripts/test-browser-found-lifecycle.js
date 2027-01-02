@@ -298,7 +298,8 @@ check('both sniff listeners require the current reply channel and document',
   /reply !in sniffers/.test(view) && /StreamSniff.parse\(data, documentId\)/.test(view) &&
   started.includes('sniffers.clear()') && committed.includes('bindSniffers()') && dh.includes('bindSniffers()'));
 check('one identity accompanies page, tray and playback deliveries including same-address loads',
-  (view.match(/"documentId" to documentId/g) ?? []).length === 3 &&
+  (view.match(/"documentId" to documentId/g) ?? []).length === 4 &&
+  /onLinkTap\(mapOf\("url" to uri\.toString\(\), "tabId" to tabId, "documentId" to documentId\)\)/.test(view) &&
   /documentId = java.util.UUID.randomUUID/.test(block(view, /private fun newNonce\(/)) &&
   (wrapper.replace(/^type ThumbnailProps = .*$/m, '').match(/documentId\?: string/g) ?? []).length === 3);
 check('main scan rejects an outgoing DOM before updating page headers',
@@ -599,7 +600,7 @@ async function screen() {
       let selected = f.selectStream?.(item, 'one', first, 'one') ?? null;
       const page = (id, e) => vm.runInNewContext('(() => ' + handler + ')()', {
         ...f, newFilesView, id, e, patch: (_, update) => update(tab), initialReferrers: new Map(), findTab: {}, activeIdRef: { current: 'one' },
-        maglevEngine: { noteNewsUse() {} }, closeFind() {}, setUndo() {}, getBrowserPrefs: () => ({}), signInForTab: () => false, privateSession: { note() {} },
+        maglevEngine: { noteNewsUse() {} }, closeFind() {}, setUndo() {}, cancelStalePrivateTab() {}, getBrowserPrefs: () => ({}), signInForTab: () => false, privateSession: { note() {} },
         pendingBegin: { current: new Set() }, session: { looked() {} }, recordVisit: async () => {}, tabs: { ref: {} }, Set,
         setStreamItem: update => { selected = update(selected); },
       });

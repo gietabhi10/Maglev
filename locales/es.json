@@ -1179,7 +1179,21 @@
     "menu": {
       "tools": "Herramientas de la página",
       "site": "Controles del sitio",
-      "library": "Biblioteca"
+      "library": "Marcadores, historial y contraseñas",
+      "newPrivateTab": "Nueva pestaña privada",
+      "leavePrivate": "Salir de la navegación privada",
+      "siteProtections": "Protección del sitio"
+    },
+    "linkChoice": {
+      "title": "Abrir enlace",
+      "currentTab": "Abrir en esta pestaña",
+      "newTab": "Abrir en una pestaña nueva",
+      "privateTab": "Abrir en una pestaña privada",
+      "group": "Abrir en un grupo",
+      "groupTitle": "Elegir un grupo",
+      "noGroups": "Aún no hay grupos de pestañas.",
+      "done": "Listo",
+      "privateBody": "Tus pestañas normales se guardan aparte. Este enlace se abrirá en una pestaña privada nueva después de cambiar."
     }
   },
   "browserRefusal": {
@@ -1283,7 +1297,13 @@
           "home": "Inicio",
           "newTab": "Nueva pestaña",
           "found": "Encontrados"
-        }
+        },
+        "linkBehaviour": "Comportamiento de los enlaces",
+        "linkCurrent": "Abrir en la pestaña actual",
+        "linkNew": "Abrir en una pestaña nueva",
+        "linkAsk": "Preguntar siempre",
+        "linkBehaviourCaption": "Se aplica a enlaces compatibles en pestañas normales. Algunos enlaces y las páginas de inicio de sesión permanecen en la pestaña actual.",
+        "linkBehaviourUnavailable": "Este dispositivo no puede cambiar cómo se abren los enlaces. Tu elección se guarda para un dispositivo compatible."
       },
       "startPage": {
         "showFrequent": "Mostrar sitios visitados con frecuencia",

@@ -1928,12 +1928,13 @@ test('browser restore accepts an explicit portable default on a new phone', asyn
   assert.equal(f.read(K.browser).desktopMode, false);
 });
 
-test('browser toolbar choices survive backup restore', async t => {
+test('browser toolbar and link choices survive backup restore', async t => {
   const f = fixture(t);
-  const result = await f.restore('browser', { [K.browser]: { toolbarPosition: 'bottom', toolbarShortcut: 'found' } });
+  const result = await f.restore('browser', { [K.browser]: { toolbarPosition: 'bottom', toolbarShortcut: 'found', linkBehaviour: 'ask' } });
   assert.deepEqual(result.prefsApplied, [K.browser]);
   assert.equal(f.read(K.browser).toolbarPosition, 'bottom');
   assert.equal(f.read(K.browser).toolbarShortcut, 'found');
+  assert.equal(f.read(K.browser).linkBehaviour, 'ask');
 });
 
 test('browser restore refuses malformed values across the portable schema', async t => {

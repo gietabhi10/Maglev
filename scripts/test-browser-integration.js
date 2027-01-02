@@ -30,7 +30,8 @@ check('a blank tab mounts StartPage', /<StartPage[\s\S]{0,300}privateMode=\{pref
 check('StartPage opens a new tab or the current one', /o\?\.newTab\) openTabChecked\(\{ url \}\)[\s\S]{0,40}else go\(url\)/.test(scr));
 check('RecentHistory is gone', !fs.existsSync(path.join(root, 'components/browser/RecentHistory.tsx')) && !/RecentHistory/.test(scr));
 check('the page menu has the bookmark action in its icon row (save, or edit when saved)', /key: 'bookmark'[\s\S]*?addWithNotice\(pageUrl, pageTitle, showNotice,/.test(scr) && /afterSheetCloses\(\(\) => setBookmarkEditOpen\(true\)\)/.test(scr));
-check('the bookmark action sits in the icon row, before the page-only rows', /key: 'bookmark'[\s\S]*?\{hasPage \? \(/.test(scr));
+check('the bookmark action sits in the icon row before the page tools', /key: 'bookmark'[\s\S]*?<\/Sheet>/.test(scr) &&
+  scr.indexOf("key: 'bookmark'") < scr.indexOf('title={pageMenuCopy.savePdf}', scr.indexOf("key: 'bookmark'")));
 
 // ---- media long press ----
 check('TS: onMediaHit is a wrapper prop and a native event', /onMediaHit\?: \(e: BrowserMediaHitEvent\) => void;/.test(wrap) && /onMediaHit\?: \(e: NativeEvent<BrowserMediaHitEvent>\) => void;/.test(wrap) && /onMediaHit=\{onMediaHit \? \(e\) => onMediaHit\(e\.nativeEvent\)/.test(wrap));

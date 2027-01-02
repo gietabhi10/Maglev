@@ -60,6 +60,12 @@ const browserSettingsMessages = defineCopy('browserSettings', {
     httpsFirstSubtitle: 'Opens the secure version of a site first, and falls back to http if it fails.',
   },
   general: {
+    linkBehaviour: 'Link behaviour',
+    linkBehaviourCaption: 'Applies to supported links in regular tabs. Some links and sign-in pages stay in the current tab.',
+    linkBehaviourUnavailable: "This device can't change how links open. Your choice is saved for a supported device.",
+    linkCurrent: 'Open in current tab',
+    linkNew: 'Open in new tab',
+    linkAsk: 'Ask every time',
     toolbarPosition: 'Address bar position',
     toolbarShortcut: 'Toolbar shortcut',
     toolbarTop: 'Top',

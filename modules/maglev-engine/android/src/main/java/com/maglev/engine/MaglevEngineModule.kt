@@ -903,6 +903,7 @@ class MaglevEngineModule : Module() {
             com.maglev.engine.browser.BrowserProxy.configure(address) { promise.resolve(it) }
         }
         Function("webViewAvailable") { WebViewSupport.available(context) }
+        Function("linkTapRoutingAvailable") { WebViewSupport.linkTapRoutingAvailable() }
 
         // Whether this is a phone where work ahead of time costs too much memory (WebViewSupport.lowMemory).
         Function("lowMemory") { context?.let { WebViewSupport.lowMemory(it) } ?: false }
@@ -1173,7 +1174,7 @@ class MaglevEngineModule : Module() {
     private fun ModuleDefinitionBuilder.browserViewFunctions() {
         View(MaglevBrowserView::class) {
             Events("onPage", "onFound", "onPlayingMedia", "onBlockedCount", "onHttpAuth", "onPasswordFill", "onPasswordCharge", "onDownloadRequest", "onMagnet", "onRefused", "onCrashed", "onPageNote",
-                "onNewWindow", "onPopupRequest", "onPopupBlocked", "onLongPress", "onFindResult", "onMediaHit",
+                "onLinkTap", "onNewWindow", "onPopupRequest", "onPopupBlocked", "onLongPress", "onFindResult", "onMediaHit",
                 "onReloadState", "onBlockedPage", "onLoadError", "onNoWebView")
 
             Prop("httpAuthEnabled") { view: MaglevBrowserView, enabled: Boolean -> view.httpAuthEnabled = enabled }
@@ -1194,6 +1195,7 @@ class MaglevEngineModule : Module() {
             Prop("allImages") { view: MaglevBrowserView, value: Boolean -> view.setAllImages(value) }
             Prop("textZoom") { view: MaglevBrowserView, value: Int -> view.setTextZoom(value) }
             Prop("showSiteIcons") { view: MaglevBrowserView, value: Boolean -> view.showSiteIcons = value }
+            Prop("linkBehaviour") { view: MaglevBrowserView, value: String? -> view.configureLinkBehaviour(value) }
             Prop("mediaInspection") { view: MaglevBrowserView, value: Boolean -> view.mediaInspection = value }
             Prop("privateMode") { view: MaglevBrowserView, value: Boolean -> view.setPrivateMode(value) }
             Prop("pullToRefresh") { view: MaglevBrowserView, value: Boolean -> view.setPullToRefresh(value) }

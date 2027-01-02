@@ -152,7 +152,7 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
     /onAllowRedirect=\{prefs\.privateBrowsing \? undefined :/.test(br));
   check('site choices reset after unmount, not tab-bar blur', /mountedScreens === 0\) \{\s*endPrivateSiteChoices\(\)/.test(br));
   check('manual site clearing keeps enabled search sources and site checks', /enabledProviders/.test(sess) && /clearances/.test(sess));
-  check('indicator shown while private', /prefs\.privateBrowsing \? \(\s*<PixelIcon name="shield"/.test(br));
+  check('violet mask indicator shown only on a private tab', /privateTab \? \(\s*<PixelIcon name="private-mask"[^>]*color=\{colors\.privateAccent\}/.test(br));
 
   // ---- settings ----
   check('settings row is a toggle on the privacy page', /historyCopy\.settings\.private\}[\s\S]{0,200}prefs\.privateBrowsing/.test(read('app/settings/browser-privacy.tsx')));
