@@ -1747,21 +1747,26 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
         if (reason != null) {
             refuse(url, reason)
         } else {
-            cancelUpgrade()
-            val clean = withoutTracking(url)
-            val https = httpsTryFor(clean)
-            val host = HttpsFirst.hostOf(https)
-            if (https != null && host != null) {
-                upgrade = HttpsTry(host, https, clean)
-                armUpgradeTimeout()
-                followAllowUrl = https
-                loadMain(https)
-            } else {
-                followAllowUrl = clean
-                loadMain(clean)
-            }
+            openAllowedWeb(url)
         }
         promise.resolve(null)
+    }
+
+    /** A checked GET cannot use shouldOverrideUrlLoading because Maglev calls loadUrl itself. */
+    private fun openAllowedWeb(url: String) {
+        cancelUpgrade()
+        val clean = withoutTracking(url)
+        val https = httpsTryFor(clean)
+        val host = HttpsFirst.hostOf(https)
+        val target = if (https != null && host != null) {
+            upgrade = HttpsTry(host, https, clean)
+            armUpgradeTimeout()
+            https
+        } else {
+            clean
+        }
+        followAllowUrl = target
+        loadMain(target)
     }
 
     /**
@@ -3380,8 +3385,7 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
                 // Same as the card's Open: an app that isn't there falls back to the page the link offers.
                 val fb = r.second
                 if (!r.first && fb != null && mainFrameRefusal(Uri.parse(fb), asked = gesture) == null && !blockAppFallback(fb, source)) {
-                    followAllowUrl = fb
-                    loadMain(fb)
+                    openAllowedWeb(fb)
                 }
             }
             PopupRules.ASK -> emitRequest(url, "app")
@@ -3894,18 +3898,16 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
             val held = !allowedOnce && !siteAllowsRedirect && scheme != "about" && !request.isRedirect && loadedOnce &&
                 !RegistrableHost.same(uri.host, currentHost()) && !trustedTap
             if (held) {
-                when (decide(false, "redirect")) {
-                    PopupRules.OPEN -> {
-                        // The page goes elsewhere, so a pending https try is replaced and its timer must not fire.
-                        cancelUpgrade()
-                        expectMain(uri.toString())
-                        return false
-                    }
+                val decision = decide(false, "redirect")
+                when (decision) {
+                    PopupRules.OPEN -> Unit
                     PopupRules.ASK -> emitRequest(uri.toString(), "redirect")
                     else -> emitBlocked(uri.toString(), "redirect")
                 }
-                redirectInFlight = false
-                return true
+                if (decision != PopupRules.OPEN) {
+                    redirectInFlight = false
+                    return true
+                }
             }
             if (linkTap && !allowedOnce) {
                 // The page stays in this view until the user chooses it. No new request was started here.
