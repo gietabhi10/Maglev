@@ -3,6 +3,10 @@ package com.maglev.engine.storage
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
+import android.system.ErrnoException
+import android.system.Os
+import android.system.OsConstants
+import android.system.StructStat
 import java.io.File
 
 /**
@@ -78,20 +82,39 @@ object Takeover {
      * the engine can't delete them by path. Maglev's own files are left for the engine. False when one couldn't go.
      */
     fun deleteForeign(context: Context, paths: List<String>): Boolean {
-        for (p in paths) {
-            val f = File(p)
-            if (!f.exists() || canWrite(f)) continue
-            val tree = grantFor(context, p) ?: return false
-            if (!Io(context, tree).delete(p)) return false
+        val targets = LinkedHashMap<Uri, Pair<String, StructStat>>()
+        for (path in paths) {
+            val stat = try {
+                Os.lstat(path)
+            } catch (e: ErrnoException) {
+                if (e.errno == OsConstants.ENOENT) continue
+                return false
+            }
+            // A directory can take the place of a mismatched file before the choice is answered.
+            if (!OsConstants.S_ISREG(stat.st_mode)) return false
+            if (canWrite(path)) continue
+            val tree = grantFor(context, path) ?: return false
+            val uri = documentIn(tree, path) ?: return false
+            targets[uri] = path to stat
+        }
+        for ((uri, target) in targets) {
+            val (path, before) = target
+            val now = try {
+                Os.lstat(path)
+            } catch (_: ErrnoException) {
+                return false
+            }
+            if (!OsConstants.S_ISREG(now.st_mode) || now.st_dev != before.st_dev || now.st_ino != before.st_ino) return false
+            if (!SafStorageManager.deleteDocument(context, uri)) return false
         }
         return true
     }
 
-    /** The engine's own test: open for writing without creating or cutting the file. */
-    private fun canWrite(f: File): Boolean = try {
-        java.io.FileOutputStream(f, true).close()
+    /** Check write access without creating a new file if the old one has disappeared. */
+    private fun canWrite(path: String): Boolean = try {
+        Os.close(Os.open(path, OsConstants.O_WRONLY or OsConstants.O_NOFOLLOW or OsConstants.O_NONBLOCK, 0))
         true
-    } catch (_: Exception) {
+    } catch (_: ErrnoException) {
         false
     }
 }

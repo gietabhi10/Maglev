@@ -11,6 +11,7 @@ import { unitsCopy } from '../../constants/unitsCopy.ts';
 import { browserCopy } from '../../constants/browserCopy.ts';
 
 export type ResolveAction = 'stop' | 'again' | 'folder' | 'recheck' | 'skip_mismatch' | 'replace_mismatch';
+type FileReplacementTarget = FileRemovalTarget & { outputFolder: string };
 
 /**
  * `missing`, `foreign` and `mismatch` are Needs your choice: files deleted outside Maglev, files from an earlier install in
@@ -42,7 +43,7 @@ export type FileHealthEvent =
   | { type: 'RECHECK' }
   /** Files that were there and match nothing: leave them as they are, or delete them and download them again. */
   | { type: 'SKIP_MISMATCH' }
-  | { type: 'REPLACE_MISMATCH' }
+  | { type: 'REPLACE_MISMATCH'; target: FileReplacementTarget | null }
   | { type: 'STOP_SHARING' }
   | { type: 'RESULT_OK' }
   | { type: 'RESULT_ERR'; code: string; message: string };
@@ -50,8 +51,9 @@ export type FileHealthEvent =
 export type FileHealthEffect =
   /** Android's folder picker, opened at the torrent's own folder so the person starts from where the files are. */
   | { type: 'pickFolder' }
-  | { type: 'call'; action: Exclude<ResolveAction, 'stop'>; indices: number[]; dir: string }
+  | { type: 'call'; action: Exclude<ResolveAction, 'stop' | 'replace_mismatch'>; indices: number[]; dir: string }
   | { type: 'call'; action: 'stop'; indices: number[]; dir: string; target: FileRemovalTarget }
+  | { type: 'call'; action: 'replace_mismatch'; indices: number[]; dir: string; target: FileReplacementTarget }
   | { type: 'haptic'; style: 'success' | 'warning' };
 
 export interface FileHealthStep {
@@ -149,11 +151,21 @@ export function fileHealthStep(state: FileHealthState, event: FileHealthEvent): 
       return same;
     }
     case 'mismatch': {
-      if (event.type === 'SKIP_MISMATCH' || event.type === 'REPLACE_MISMATCH') {
-        const action: ResolveAction = event.type === 'SKIP_MISMATCH' ? 'skip_mismatch' : 'replace_mismatch';
+      if (event.type === 'REPLACE_MISMATCH') {
+        const target = event.target;
+        if (!target?.files.length) {
+          return { state: { ...state, error: STALE_FILE_SELECTION }, effects: [{ type: 'haptic', style: 'warning' }] };
+        }
+        const indices = target.files.map((file) => file.index);
         return {
-          state: { kind: 'working', indices: [], back: 'mismatch', action },
-          effects: [{ type: 'call', action, indices: [], dir: '' }],
+          state: { kind: 'working', indices, back: 'mismatch', action: 'replace_mismatch' },
+          effects: [{ type: 'call', action: 'replace_mismatch', indices, dir: '', target }],
+        };
+      }
+      if (event.type === 'SKIP_MISMATCH') {
+        return {
+          state: { kind: 'working', indices: [], back: 'mismatch', action: 'skip_mismatch' },
+          effects: [{ type: 'call', action: 'skip_mismatch', indices: [], dir: '' }],
         };
       }
       // New folder: the same picker as for any held torrent; the engine adds the torrent there and checks it again.
